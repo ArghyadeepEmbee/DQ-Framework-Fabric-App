@@ -25,12 +25,16 @@ export type AppFunctionsSchema = {
     input: { target: string; instanceId: string };
     output: { status: string; startTimeUtc: string; endTimeUtc: string; failureMessage: string };
   };
-  listLakehouses: {
+  listWorkspaces: {
     input: Record<string, never>;
     output: { id: string; name: string }[];
   };
+  listLakehouses: {
+    input: { workspaceId: string };
+    output: { id: string; name: string }[];
+  };
   listLakehouseTables: {
-    input: { lakehouseId: string };
+    input: { workspaceId: string; lakehouseId: string };
     output: { schema: string; table: string }[];
   };
 };

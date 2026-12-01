@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { dax, listLakehouses, listLakehouseTables, LAKEHOUSE_NAME, num, runAndWait, saveDatasetEdit, saveRuleEdit, str, type Dataset } from './api';
+import { dax, HOME_WORKSPACE_ID, listLakehouses, listLakehouseTables, LAKEHOUSE_NAME, num, runAndWait, saveDatasetEdit, saveRuleEdit, str, type Dataset } from './api';
 import { CHECKS } from './catalog';
 import { useDq } from './store';
 import { Badge, ErrorCard, Loading, StatusBadge, ago, fmt, scoreColor } from './ui';
@@ -56,11 +56,11 @@ export function DatasetsView({ onOpenResults }: { onOpenResults: (id: string) =>
   return (
     <>
       <div className="card" style={{ padding: 0 }}>
-        <table><thead><tr><th>Dataset</th><th>Lakehouse</th><th>Layer</th><th>Primary key</th><th>Owner</th><th>SLA</th><th>Rules</th><th>DQ score</th><th>Status</th><th>Last run</th><th /></tr></thead>
+        <table><thead><tr><th>Dataset</th><th>Workspace</th><th>Lakehouse</th><th>Layer</th><th>Primary key</th><th>Owner</th><th>SLA</th><th>Rules</th><th>DQ score</th><th>Status</th><th>Last run</th><th /></tr></thead>
           <tbody>
             {d.datasets.map((x) => { const e = d.evalDs(x.dataset_id); return (
               <tr key={x.dataset_id} style={x.is_active ? undefined : { opacity: 0.55 }}>
-                <td><b>{x.table_name}</b>{!x.is_active && <> <Badge cls="neutral">Retired</Badge></>}</td><td>{x.lakehouse}</td><td>{x.layer}</td><td className="mono">{x.primary_key}</td>
+                <td><b>{x.table_name}</b>{!x.is_active && <> <Badge cls="neutral">Retired</Badge></>}</td><td>{d.workspaceName(x.workspace_id)}</td><td>{x.lakehouse}</td><td>{x.layer}</td><td className="mono">{x.primary_key}</td>
                 <td className="muted">{x.owner_email}</td><td>{x.sla_hours} h</td><td>{d.rules.filter((r) => r.dataset_id === x.dataset_id && r.is_active).length}</td>
                 <td><b style={{ color: scoreColor(e.score) }}>{fmt(e.score, 2)}</b></td><td><StatusBadge s={e.status} /></td><td className="muted">{ago(e.latest?.run_date)}</td>
                 <td style={{ whiteSpace: 'nowrap' }}><button className="btn sm" onClick={() => profile(x)}>Profile</button> <button className="btn sm" onClick={() => onOpenResults(x.dataset_id)}>Results</button></td>
@@ -98,7 +98,9 @@ function ProfileTable({ cols }: { cols: ProfileCol[] }) {
 function Wizard() {
   const d = useDq();
   const [step, setStep] = useState(1);
-  const [lakes, setLakes] = useState<{ id: string; name: string }[]>([]);
+  const wsList = d.workspaces.length ? d.workspaces : [{ id: HOME_WORKSPACE_ID, name: 'DQ-Dev' }];
+  const [wsId, setWsId] = useState(HOME_WORKSPACE_ID);
+  const [lakesByWs, setLakesByWs] = useState<Record<string, { id: string; name: string }[]>>({});
   const [lake, setLake] = useState(LAKEHOUSE_NAME);
   const [tablesByLake, setTablesByLake] = useState<Record<string, { schema: string; table: string }[]>>({});
   const [tableKey, setTableKey] = useState('');
@@ -111,25 +113,32 @@ function Wizard() {
   const [prof, setProf] = useState<ProfileCol[]>([]);
   const [sugg, setSugg] = useState<Sugg[]>([]);
 
-  useEffect(() => { listLakehouses().then((l) => setLakes(l)).catch((e) => setErr(`Could not list lakehouses: ${e.message}`)); }, []);
+  useEffect(() => {
+    if (lakesByWs[wsId]) return;
+    let live = true;
+    listLakehouses(wsId).then((l) => { if (live) setLakesByWs((m) => ({ ...m, [wsId]: l })); }).catch((e) => { if (live) setErr(`Could not list lakehouses: ${e.message}`); });
+    return () => { live = false; };
+  }, [wsId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lakes = lakesByWs[wsId] ?? [];
   const lakeId = lakes.find((x) => x.name === lake)?.id ?? '';
   const tables = tablesByLake[lakeId] ?? [];
   useEffect(() => {
     if (!lakeId || tablesByLake[lakeId]) return;
     let live = true;
-    listLakehouseTables(lakeId).then((t) => { if (live) setTablesByLake((m) => ({ ...m, [lakeId]: t })); }).catch((e) => { if (live) setErr(`Could not list tables: ${e.message}`); });
+    listLakehouseTables(wsId, lakeId).then((t) => { if (live) setTablesByLake((m) => ({ ...m, [lakeId]: t })); }).catch((e) => { if (live) setErr(`Could not list tables: ${e.message}`); });
     return () => { live = false; };
   }, [lakeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const monitored = new Set(d.datasets.map((x) => `${x.lakehouse}|${x.schema_name}|${x.table_name}`));
+  const monitored = new Set(d.datasets.map((x) => `${x.workspace_id || HOME_WORKSPACE_ID}|${x.lakehouse}|${x.schema_name}|${x.table_name}`));
   const choices = tables.filter((t) => !t.table.startsWith('dq_'));
   const [schema, table] = tableKey ? tableKey.split('|') : ['', ''];
-  const datasetId = lake === LAKEHOUSE_NAME ? `${layer.toLowerCase()}.${table}` : `${lake}.${table}`;
+  // datasets in the hub's own lakehouse keep the short "<layer>.<table>" id; anything else is "<lakehouse>.<schema>.<table>"
+  const datasetId = wsId === HOME_WORKSPACE_ID && lake === LAKEHOUSE_NAME ? `${layer.toLowerCase()}.${table}` : `${lake}.${schema || 'dbo'}.${table}`;
   const taken = d.datasets.some((x) => x.dataset_id === datasetId);
 
   const baseDs = (active: boolean, pk: string): Dataset => ({
     dataset_id: datasetId, lakehouse: lake, schema_name: schema || 'dbo', table_name: table, layer, domain: '', primary_key: pk, owner_email: owner,
-    sla_hours: sla, load_date_column: '', pii_columns: '', is_active: active,
+    sla_hours: sla, load_date_column: '', pii_columns: '', is_active: active, workspace_id: wsId, lakehouse_id: lakeId,
   });
 
   const profileIt = async () => {
@@ -168,19 +177,24 @@ function Wizard() {
     } catch (e) { setErr((e as Error).message); setWorking(false); }
   };
 
-  const stepper = ['Choose table', 'Profile', 'Suggested rules'];
+  const stepper = ['Choose workspace and table', 'Profile', 'Suggested rules'];
   return (
     <>
       <header><h2>Onboard dataset</h2><button className="x" onClick={d.closeDrawer}>×</button></header>
       <div className="body">
         <div className="steps">{stepper.map((s, i) => <div key={s} className={i + 1 === step ? 'on' : i + 1 < step ? 'done' : ''}>{i + 1}. {s}</div>)}</div>
         {step === 1 && <>
+          <div className="field"><label>Workspace</label>
+            <select value={wsId} onChange={(e) => { setWsId(e.target.value); setLake(''); setTableKey(''); }} disabled={working}>{wsList.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></div>
           <div className="field"><label>Lakehouse</label>
-            <select value={lake} onChange={(e) => { setLake(e.target.value); setTableKey(''); }} disabled={working}>{(lakes.length ? lakes : [{ id: '', name: LAKEHOUSE_NAME }]).map((l) => <option key={l.id || l.name}>{l.name}</option>)}</select></div>
+            <select value={lake} onChange={(e) => { setLake(e.target.value); setTableKey(''); }} disabled={working}>
+              <option value="">Choose a lakehouse…</option>
+              {lakes.map((l) => <option key={l.id}>{l.name}</option>)}
+            </select>{!lakes.length && !err && <div className="hint">Loading lakehouses…</div>}</div>
           <div className="field"><label>Table</label>
             <select value={tableKey} onChange={(e) => setTableKey(e.target.value)} disabled={working}>
               <option value="">Choose a table…</option>
-              {choices.map((t) => { const m = monitored.has(`${lake}|${t.schema}|${t.table}`); return <option key={`${t.schema}|${t.table}`} value={`${t.schema}|${t.table}`} disabled={m}>{t.schema}.{t.table}{m ? ' (monitored)' : ''}</option>; })}
+              {choices.map((t) => { const m = monitored.has(`${wsId}|${lake}|${t.schema}|${t.table}`); return <option key={`${t.schema}|${t.table}`} value={`${t.schema}|${t.table}`} disabled={m}>{t.schema}.{t.table}{m ? ' (monitored)' : ''}</option>; })}
             </select>{!choices.length && !err && <div className="hint">Loading tables…</div>}</div>
           <div className="row2">
             <div className="field"><label>Layer</label><select value={layer} onChange={(e) => setLayer(e.target.value)}>{['Bronze', 'Silver', 'Gold', 'Reference'].map((l) => <option key={l}>{l}</option>)}</select></div>

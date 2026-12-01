@@ -3,6 +3,15 @@ import numpy as np, pandas as pd
 from pyspark.sql import functions as F
 from delta.tables import DeltaTable
 
+def path_of(dataset_id):
+    """OneLake path of a registered dataset. The registry (dq_dataset) says which workspace / lakehouse / schema / table it is."""
+    r = spark.table("dq_dataset").where(F.col("dataset_id") == dataset_id).collect()
+    if not r: raise ValueError(f"dataset not registered: {dataset_id}")
+    r = r[0]
+    if not (r["workspace_id"] and r["lakehouse_id"]): raise ValueError(f"{dataset_id} has no workspace_id / lakehouse_id in dq_dataset")
+    return f"abfss://{r['workspace_id']}@onelake.dfs.fabric.microsoft.com/{r['lakehouse_id']}/Tables/{r['schema_name'] or 'dbo'}/{r['table_name']}"
+
+def rd(dataset_id): return spark.read.format("delta").load(path_of(dataset_id))
 LOAD_DATE = "__LOAD_DATE__"      # the day to add
 SCENARIO  = "__SCENARIO__"       # "clean" = only Warning-level defects, "incident" = adds Critical defects
 BASE_ORDERS = 1500
@@ -11,12 +20,12 @@ d = dt.date.fromisoformat(LOAD_DATE)
 rng = np.random.default_rng(int(LOAD_DATE.replace("-", "")) + (7 if SCENARIO == "incident" else 0))
 
 # 1. idempotent: remove this load date if it was added before (all other days are untouched)
-for t in ("bronze_sales_orders", "silver_sales_orders", "fact_sales"):
-    DeltaTable.forName(spark, t).delete(f"load_date = '{LOAD_DATE}'")
+for t in ("bronze.sales_orders", "silver.sales_orders", "gold.fact_sales"):
+    DeltaTable.forPath(spark, path_of(t)).delete(f"load_date = '{LOAD_DATE}'")
 
-cust_ids = np.array([r[0] for r in spark.table("dim_customer").where("customer_id is not null").select("customer_id").collect()])
-oid = int(spark.table("bronze_sales_orders").agg(F.max("order_id")).collect()[0][0][1:]) + 1
-skey = (spark.table("fact_sales").agg(F.max("sales_key")).collect()[0][0] or 0) + 1
+cust_ids = np.array([r[0] for r in rd("gold.dim_customer").where("customer_id is not null").select("customer_id").collect()])
+oid = int(rd("bronze.sales_orders").agg(F.max("order_id")).collect()[0][0][1:]) + 1
+skey = (rd("gold.fact_sales").agg(F.max("sales_key")).collect()[0][0] or 0) + 1
 
 # 2. Bronze: raw feed with the usual small defects
 n = int(BASE_ORDERS * rng.uniform(0.93, 1.07))
@@ -75,11 +84,11 @@ fact = pd.DataFrame({
 def append(pdf, table):
     pdf = pdf.astype(object).where(pdf.notna(), None)
     for c in pdf.columns: pdf[c] = pdf[c].map(lambda v: None if v is None else str(v))
-    target = spark.table(table)
+    target = rd(table)
     df = spark.createDataFrame(pdf.values.tolist(), schema=", ".join(f"{c} string" for c in pdf.columns))
-    df.select(*[F.col(f.name).cast(f.dataType) for f in target.schema]).write.mode("append").insertInto(table)
+    df.select(*[F.col(f.name).cast(f.dataType) for f in target.schema]).write.mode("append").format("delta").save(path_of(table))
 
-append(bronze, "bronze_sales_orders"); append(silver, "silver_sales_orders"); append(fact, "fact_sales")
+append(bronze, "bronze.sales_orders"); append(silver, "silver.sales_orders"); append(fact, "gold.fact_sales")
 msg = f"{LOAD_DATE} [{SCENARIO}] added: bronze {len(bronze)}, silver {len(silver)}, fact {len(fact)}"
 print(msg)
 notebookutils.notebook.exit(msg)

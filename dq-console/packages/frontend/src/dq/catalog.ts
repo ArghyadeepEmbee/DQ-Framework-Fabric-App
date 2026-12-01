@@ -37,3 +37,33 @@ export function paramText(paramsJson: string): string {
 }
 export const parseParams = (s: string): Record<string, unknown> => { try { return JSON.parse(s || '{}') as Record<string, unknown>; } catch { return {}; } };
 
+
+export type Fix = { cause: string; steps: string[] };
+/** Plain-language guidance for a failed rule. Generic by check type; it names the column, parameters and numbers of this rule. */
+export function suggestedFix(check: string, col: string, p: Record<string, unknown>, m: { failed: number; checked: number; metric: number | null }): Fix {
+  const c = col || 'the column';
+  const rows = `${m.failed.toLocaleString()} of ${m.checked.toLocaleString()} rows`;
+  const review = 'Open the failing records in Quarantine, correct them at the source, then mark them Fixed.';
+  const rerun = 'After the source is fixed, re-run the check for this dataset to confirm the rule passes.';
+  const F: Record<string, Fix> = {
+    not_null: { cause: `${rows} have no value in ${c}.`, steps: [`Find why the source sends empty ${c} (missing field, failed join, optional form field).`, `Fill it at the source, or reject rows with empty ${c} at ingestion.`, review, rerun] },
+    unique: { cause: `${rows} share a value of ${c} with another row.`, steps: [`Check whether the source re-sent the same record (a retry) or reused an id.`, 'Deduplicate in the Bronze to Silver step, keeping the latest or earliest row by load time.', review, rerun] },
+    duplicate_rows: { cause: `${rows} are exact copies of another row.`, steps: ['Remove exact duplicates in the cleaning step (drop duplicates), and check the ingest job for retries.', rerun] },
+    data_type: { cause: `${rows} in ${c} cannot be read as ${String(p.type ?? 'the expected type')}.`, steps: [`Find the values that do not convert (letters in numbers, wrong date format).`, 'Clean or cast them in the transform step, or correct the source format.', review, rerun] },
+    regex: { cause: `${rows} in ${c} do not match the expected format.`, steps: ['Compare a failing sample with the pattern. If the pattern is too strict, loosen it in Rules; if the data is wrong, fix it at the source.', review, rerun] },
+    allowed_values: { cause: `${rows} in ${c} hold a value outside the allowed list.`, steps: ['Decide whether the new value is valid. If it is, add it to the rule\'s allowed list; if not, correct the source or map it to an allowed value.', review, rerun] },
+    range: { cause: `${rows} in ${c} are outside the range${p.min !== undefined ? ` (min ${p.min})` : ''}${p.max !== undefined ? ` (max ${p.max})` : ''}.`, steps: ['Check whether the values are errors (negative amounts, typos) or the limits are out of date.', 'Fix the data at the source, or update the limits in Rules.', review, rerun] },
+    reference_match: { cause: `${rows} in ${c} are not in the reference list ${String(p.ref_dataset ?? '')}.`, steps: ['Check whether the reference list is missing a valid value (add it) or the data has a wrong code (correct it).', review, rerun] },
+    foreign_key: { cause: `${rows} point to a ${String(p.ref_column ?? 'key')} that does not exist in ${String(p.ref_dataset ?? 'the parent table')}.`, steps: ['Load the missing parent rows first, or check the load order (parent before child).', 'If the child rows are wrong, correct the key at the source.', review, rerun] },
+    cross_column: { cause: `${rows} break the rule "${String(p.expr ?? '')}".`, steps: ['Look at the failing rows to see which of the compared columns is wrong, and correct it at the source.', review, rerun] },
+    custom_sql: { cause: `${rows} break the rule "${String(p.expr ?? '')}".`, steps: ['Review the failing rows against the business rule and correct the source, or confirm the rule is still right.', review, rerun] },
+    freshness: { cause: `The newest ${c} is ${m.metric ?? '?'} hours old; the limit is ${String(p.sla_hours ?? 'the SLA')} hours.`, steps: ['Check that the load pipeline ran and finished, and look for failures upstream.', 'Re-run the load, then re-run the check. If the SLA is wrong for this table, change it on the dataset.'] },
+    row_count_min: { cause: `The table has ${m.metric ?? '?'} rows; at least ${String(p.min ?? '?')} are expected.`, steps: ['Check for a partial or empty load (source outage, filter too strict, failed job).', 'Re-run the load, then re-run the check.'] },
+    volume_change: { cause: `Row count changed ${m.metric ?? '?'}% against the recent average (limit ${String(p.pct ?? '?')}%).`, steps: ['Find out whether the change is real (a campaign, a holiday) or a load problem (duplicates, partial load).', 'If real, raise the limit in Rules. If not, fix the load and re-run.'] },
+    schema_drift: { cause: `${m.metric ?? '?'} column(s) differ from the registered schema.`, steps: ['Find what changed (column added, removed or type changed) and whether it was planned.', 'If planned, update the expected columns in the rule. If not, ask the data team to restore the schema.'] },
+    recon_count: { cause: `Row counts differ from ${String(p.source_dataset ?? 'the source')} by ${m.metric ?? '?'}%.`, steps: ['Check which rows were dropped or added in the step between the two tables (filters, joins, rejects).', 'Fix the step or explain the difference, then re-run.'] },
+    recon_sum: { cause: `Totals of ${c} differ from ${String(p.source_dataset ?? 'the source')} by ${m.metric ?? '?'}%.`, steps: ['Look for rows lost or double counted between the two tables, or a changed calculation.', 'Fix the step, then re-run.'] },
+    anomaly_zscore: { cause: `Today's ${String(p.agg ?? 'metric')} of ${String(p.metric_col ?? 'the metric')} is ${m.metric ?? '?'} standard deviations from normal.`, steps: ['Check whether the shift is real (a big order, a price change) or a data error.', 'If real, no action; otherwise fix the source and re-run.'] },
+  };
+  return F[check] ?? { cause: `${rows} failed this rule.`, steps: [review, rerun] };
+}

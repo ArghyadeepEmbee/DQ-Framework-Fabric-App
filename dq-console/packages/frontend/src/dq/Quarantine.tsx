@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { loadQuarantine, runAndWait, saveRemediation, type QuarantineRow } from './api';
 import { useDq } from './store';
 import { Badge, ErrorCard, Loading } from './ui';
-import { applyEditsNow } from './Rules';
+import { applyEditsNow, autoSync } from './Rules';
 
 export function QuarantineView() {
   const d = useDq();
@@ -61,7 +61,8 @@ export function QuarantineView() {
     try {
       await saveRemediation(q.dataset_id, q.rule_id, q.record_key, status);
       setPending((p) => ({ ...p, [rk(q)]: status }));
-      d.toast(`${q.record_key} → ${status} · applies on the next sync`);
+      d.toast(`${q.record_key} → ${status} · applying…`);
+      autoSync(d.toast, d.reload);
     } catch (e) { d.toast(`Could not save: ${(e as Error).message}`); }
   };
   const view = (q: QuarantineRow) => {

@@ -362,16 +362,20 @@ Fabric item names and ids are in `dq-console/docs/fabric-ids.md`. Keep that file
 
 **v2 (`v2-dev`): hub and spoke**
 
-- `DQ-Dev` stays the central workspace for rules, results, the app and pipelines.
-- Business data moves to a separate workspace (for example `DQ-Sales`) with lakehouses such as `lh_sales` and `lh_crm`. The layer is a schema (`bronze`, `silver`, `gold`, `ref`) instead of part of the table name.
-- The registry (`dq_dataset`) gets `workspace_id` and `lakehouse_id`; the engine reads other workspaces by OneLake path and never writes to them.
-- The onboarding wizard adds a **Workspace** step: workspace, lakehouse, table.
-- Rule edits in the app apply automatically after saving.
-- A suggested fix per failed rule in the Results drawer.
-- Deployed-app sign-in verified end to end.
+Done:
+- `DQ-Dev` is the central hub. Business data moved to the `DQ-Sales` workspace (`lh_sales` with schemas `bronze`, `silver`, `gold`; `lh_crm` with `gold` and `ref`).
+- The registry (`dq_dataset`) holds `workspace_id` and `lakehouse_id`; the engine reads by OneLake path. All 53 rules were verified to give identical results on the DQ-Sales copies.
+- The sample pipeline reads and writes the DQ-Sales tables through the registry, and the gate was re-tested (14 Nov passes, 27 Nov blocks at Silver).
+- The wizard has a Workspace step; saves are applied automatically; failed rules show a suggested fix.
 
+Next:
+- Rename the dataset ids to match the new table names (history in about ten tables would be rewritten after a backup).
+- Remove the old copies in `lh_dq` once everything has run cleanly (a `backup_v1` schema holds a copy of every table).
+- Replace the personal pipeline connections with a service account, and add Uday to alerts.
+- Move the hard-coded workspace ids into one configuration file.
 ## Contributing
 
 Work on `v2-dev` (or a feature branch from it). Keep secrets out of Git: `.env`, `local.settings.json` and `rayfin/.env*` are ignored. Pipeline changes belong in `deploy/*.json`.
+
 
 

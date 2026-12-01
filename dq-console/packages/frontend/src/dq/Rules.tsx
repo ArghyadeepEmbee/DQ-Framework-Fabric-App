@@ -16,6 +16,21 @@ export async function applyEditsNow(toast: (m: string) => void, reload: () => Pr
   } catch (e) { toast(`Could not apply edits: ${(e as Error).message}`); }
 }
 
+let syncing = false;
+let syncAgain = false;
+let syncTimer: number | undefined;
+/** Runs the sync shortly after a save (debounced, never two at once) so edits reach dq_rule / dq_dataset without a second click. */
+export function autoSync(toast: (m: string) => void, reload: () => Promise<void>) {
+  window.clearTimeout(syncTimer);
+  syncTimer = window.setTimeout(() => {
+    if (syncing) { syncAgain = true; return; }
+    syncing = true;
+    void (async () => {
+      try { do { syncAgain = false; await applyEditsNow(toast, reload); } while (syncAgain); } finally { syncing = false; }
+    })();
+  }, 2500);
+}
+
 export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFilter: (s: string) => void }) {
   const d = useDq();
   const [busy, setBusy] = useState('');
@@ -37,7 +52,8 @@ export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFi
     setBusy(r.rule_id);
     try {
       await saveRuleEdit({ ...r, is_active: !r.is_active }); // complete row: the sync replaces the whole rule
-      d.toast(`${r.rule_id} ${r.is_active ? 'retire' : 'activate'} saved · applies on the next sync`);
+      d.toast(`${r.rule_id} ${r.is_active ? 'retire' : 'activate'} saved · applying…`);
+      autoSync(d.toast, d.reload);
     } catch (e) { d.toast(`Could not save: ${(e as Error).message}`); }
     setBusy('');
   };
@@ -122,7 +138,8 @@ function RuleForm({ initial, defaultDataset }: { initial?: Rule; defaultDataset:
         description: f.description || `${ck.label}${f.column_name ? ` on ${f.column_name}` : ''}`,
       });
       d.closeDrawer();
-      d.toast(`${id} saved · applies on the next sync (use "Apply edits now")`);
+      d.toast(`${id} saved · applying…`);
+      autoSync(d.toast, d.reload);
     } catch (e) { setErr(`Could not save: ${(e as Error).message}`); setSaving(false); }
   };
 
@@ -167,7 +184,7 @@ function RuleForm({ initial, defaultDataset }: { initial?: Rule; defaultDataset:
       </div>
       <footer>
         {!isNew && <button className="btn" style={{ marginRight: 'auto', color: 'var(--bad)' }} disabled={saving}
-          onClick={() => { setSaving(true); void saveRuleEdit({ ...f, is_active: false }).then(() => { d.closeDrawer(); d.toast(`${f.rule_id} retire saved · applies on the next sync`); }).catch((e) => { setErr(String(e.message)); setSaving(false); }); }}>Retire</button>}
+          onClick={() => { setSaving(true); void saveRuleEdit({ ...f, is_active: false }).then(() => { d.closeDrawer(); d.toast(`${f.rule_id} retire saved · applying…`); autoSync(d.toast, d.reload); }).catch((e) => { setErr(String(e.message)); setSaving(false); }); }}>Retire</button>}
         <button className="btn" onClick={d.closeDrawer}>Cancel</button><button className="btn pri" disabled={saving} onClick={() => void save()}>Save rule</button>
       </footer>
     </>

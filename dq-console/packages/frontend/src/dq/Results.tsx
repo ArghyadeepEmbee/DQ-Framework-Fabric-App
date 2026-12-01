@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { loadQuarantine, loadResults, runAndWait, type QuarantineRow, type ResultRow } from './api';
-import { CHECKS, paramText, parseParams } from './catalog';
+import { CHECKS, paramText, parseParams, suggestedFix } from './catalog';
 import { useDq, weightOf } from './store';
 import { Badge, ErrorCard, Loading, PassBar, Ring, StatusBadge, TABLE_TYPES, ago, fmt } from './ui';
 import { act } from './DqApp';
@@ -164,6 +164,16 @@ function RuleDrawer({ res, detail, passed, table, runId, onQuarantine, onEdit }:
                 return <tr key={r.record_key}><td className="mono">{r.record_key}</td><td className="mono">{v}</td><td><Badge cls={r.remediation_status}>{r.remediation_status}</Badge></td></tr>;
               })}</tbody></table></>
         ) : <p className="muted">{table ? 'Table-level check: no row-level records are quarantined.' : 'No failing records.'}</p>}
+        {!passed && (() => {
+          const fix = suggestedFix(res.check_type, res.column_name, params, { failed: res.records_failed, checked: res.records_checked, metric: res.metric_value });
+          return (
+            <div className="card" style={{ marginTop: 16, background: 'var(--brandSoft)', borderColor: 'var(--brand)' }}>
+              <h3 style={{ fontSize: 13, margin: '0 0 6px' }}>Suggested fix</h3>
+              <div style={{ marginBottom: 6 }}><b>Why it failed:</b> {fix.cause}</div>
+              <ol style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>{fix.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+            </div>
+          );
+        })()}
         <h3 style={{ fontSize: 13, margin: '16px 0 6px' }}>Generated check</h3>
         <pre className="json">{`${ck ? ck.code(res.column_name, params) : res.check_type}\n\n# row fails when the expression is True\n# rule ${res.rule_id}, severity ${res.severity}, threshold ${res.threshold_pct}%`}</pre>
       </div>

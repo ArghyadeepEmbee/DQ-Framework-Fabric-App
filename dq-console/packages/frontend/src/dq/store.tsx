@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  loadDatasets, loadDimensions, loadQuarantineCounts, loadResults, loadRules, loadScores,
+  HOME_WORKSPACE_ID, listWorkspaces, loadDatasets, loadDimensions, loadQuarantineCounts, loadResults, loadRules, loadScores,
   type Dataset, type DimRow, type ResultRow, type Rule, type ScoreRow,
 } from './api';
 import { TABLE_TYPES, W } from './ui';
@@ -14,11 +14,13 @@ export type DsEval = {
 type Data = {
   datasets: Dataset[]; rules: Rule[]; scores: ScoreRow[]; dims: DimRow[]; latestResults: ResultRow[];
   qcounts: { dataset_id: string; rule_id: string; n: number }[];
+  workspaces: { id: string; name: string }[];
 };
 type Store = Data & {
   loading: boolean; error: string; reload: () => Promise<void>;
   evalDs: (datasetId: string) => DsEval;
   history: (datasetId: string) => number[];
+  workspaceName: (workspaceId: string) => string;
   toast: (m: string) => void;
   openDrawer: (node: ReactNode) => void; closeDrawer: () => void;
   go: (v: string) => void;
@@ -31,7 +33,7 @@ export const useDq = () => {
 };
 export const StoreProvider = Ctx.Provider;
 
-const empty: Data = { datasets: [], rules: [], scores: [], dims: [], latestResults: [], qcounts: [] };
+const empty: Data = { datasets: [], rules: [], scores: [], dims: [], latestResults: [], qcounts: [], workspaces: [] };
 
 export function useDqData(): Omit<Store, 'toast' | 'openDrawer' | 'closeDrawer' | 'go'> {
   const [data, setData] = useState<Data>(empty);
@@ -39,15 +41,16 @@ export function useDqData(): Omit<Store, 'toast' | 'openDrawer' | 'closeDrawer' 
   const [error, setError] = useState('');
 
   const fetchAll = useCallback(async (): Promise<Data> => {
-    const [datasets, rules, scores, dims, qcounts] = await Promise.all([
+    const [datasets, rules, scores, dims, qcounts, workspaces] = await Promise.all([
       loadDatasets(), loadRules(), loadScores(), loadDimensions(), loadQuarantineCounts().catch(() => []),
+      listWorkspaces().catch(() => [] as { id: string; name: string }[]),
     ]);
     // latest run per dataset (scores are sorted most recent first)
     const seen = new Set<string>();
     const latestIds: string[] = [];
     for (const s of scores) if (!seen.has(s.dataset_id)) { seen.add(s.dataset_id); latestIds.push(s.run_id); }
     const latestResults = await loadResults(latestIds);
-    return { datasets, rules, scores, dims, latestResults, qcounts };
+    return { datasets, rules, scores, dims, latestResults, qcounts, workspaces };
   }, []);
 
   const reload = useCallback(async () => {
@@ -99,7 +102,12 @@ export function useDqData(): Omit<Store, 'toast' | 'openDrawer' | 'closeDrawer' 
   const history = useCallback((datasetId: string) =>
     data.scores.filter((s) => s.dataset_id === datasetId).slice(0, 14).reverse().map((s) => s.dq_score), [data.scores]);
 
-  return { ...data, loading, error, reload, evalDs, history };
+  const workspaceName = useCallback((id: string) => {
+    const wid = id || HOME_WORKSPACE_ID;
+    return data.workspaces.find((w) => w.id === wid)?.name ?? (wid === HOME_WORKSPACE_ID ? 'DQ-Dev' : wid.slice(0, 8));
+  }, [data.workspaces]);
+
+  return { ...data, loading, error, reload, evalDs, history, workspaceName };
 }
 
 export const weightOf = (sev: string) => W[sev] ?? 1;

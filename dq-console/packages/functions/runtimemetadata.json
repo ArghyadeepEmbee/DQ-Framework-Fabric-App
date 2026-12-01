@@ -70,7 +70,7 @@
       "capabilities": []
     },
     {
-      "functionName": "listLakehouses",
+      "functionName": "listWorkspaces",
       "delegateParameters": [
         {
           "name": "ctx",
@@ -88,10 +88,10 @@
       "capabilities": []
     },
     {
-      "functionName": "listLakehouseTables",
+      "functionName": "listLakehouses",
       "delegateParameters": [
         {
-          "name": "lakehouseId",
+          "name": "workspaceId",
           "type": "string",
           "optional": false,
           "hasDefault": false,
@@ -104,6 +104,40 @@
           "optional": false,
           "hasDefault": false,
           "position": 1,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [
+        "Fabric",
+        "Storage"
+      ],
+      "capabilities": []
+    },
+    {
+      "functionName": "listLakehouseTables",
+      "delegateParameters": [
+        {
+          "name": "workspaceId",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "lakehouseId",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 2,
           "isFabricParameter": false
         }
       ],
