@@ -90,7 +90,15 @@ def table_ref(ds):
     if lh and lh.lower() != "lh_dq": return f"{lh}.{s}.{t}"   # another Lakehouse in this workspace (schema-enabled)
     return f"{s}.{t}" if s.lower() != "dbo" else t
 
-def load_dataset_df(dataset_id): return spark.table(table_ref(get_dataset(dataset_id)))
+def read_dataset(ds):
+    """DataFrame of a dataset. A dataset with workspace_id + lakehouse_id is read by OneLake path (any workspace the
+    running identity can read); otherwise by table name in the default Lakehouse. The tables are never written to."""
+    ws = (ds.get("workspace_id") or "").strip(); lh = (ds.get("lakehouse_id") or "").strip()
+    if ws and lh:
+        return spark.read.format("delta").load(f"abfss://{ws}@onelake.dfs.fabric.microsoft.com/{lh}/Tables/{ds.get('schema_name') or 'dbo'}/{ds['table_name']}")
+    return spark.table(table_ref(ds))
+
+def load_dataset_df(dataset_id): return read_dataset(get_dataset(dataset_id))
 def _cols(col): return [c.strip() for c in (col or "").split(",") if c.strip()]
 
 # ---------------------------------------------------------------- row-level checks: return Column that is True when the row FAILS
@@ -176,7 +184,7 @@ def run_dq(dataset_id, pipeline_run_id="manual", load_filter="", as_of_ts=None):
     run_id, start, run_date = str(uuid.uuid4()), dt.datetime.now(), as_of.date()
     ds = get_dataset(dataset_id)
     rules = [r.asDict() for r in spark.table("dq_rule").filter((F.col("dataset_id") == dataset_id) & F.col("is_active")).collect()]
-    full = spark.table(table_ref(ds)); df = full.filter(load_filter) if load_filter else full
+    full = read_dataset(ds); df = full.filter(load_filter) if load_filter else full
     ctx = {"df": df, "full": full, "ds": ds, "as_of": as_of, "load_filter": load_filter}
     orig_cols = df.columns; pk = _cols(ds.get("primary_key")); pii = set(_cols(ds.get("pii_columns")))
     results, quarantine_dfs = {}, []
@@ -284,7 +292,7 @@ def build_reporting():
 
 # ---------------------------------------------------------------- profiling + rule suggestion
 def profile_dataset(dataset_id, top_n=5):
-    ds = get_dataset(dataset_id); df = spark.table(table_ref(ds)); n = df.count(); now = dt.datetime.now(); rows = []
+    ds = get_dataset(dataset_id); df = read_dataset(ds); n = df.count(); now = dt.datetime.now(); rows = []
     for name, typ in df.dtypes:
         c = F.col(name)
         a = df.agg(F.sum(c.isNull().cast("int")).alias("nulls"), F.approx_count_distinct(c).alias("dc"),

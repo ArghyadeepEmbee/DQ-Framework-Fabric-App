@@ -1,0 +1,50 @@
+{
+  "prev_runs": {
+    "bronze.sales_orders": "b78ac917-1fb6-4062-871e-630fae7a1943",
+    "silver.sales_orders": "6e501e1c-5bca-47b4-a41a-73bbc395282f",
+    "gold.fact_sales": "93cd20f5-093f-4ac4-94bd-5cbe10c05223",
+    "gold.dim_customer": "e01780da-3961-479e-97a0-bbf45438c24f",
+    "ref.country": "d39e7ecd-17a1-4ed4-9df5-44f800f6f844"
+  },
+  "engine": {
+    "bronze.sales_orders": "{\"run_id\": \"1e4124d4-bcb0-47a7-980a-0b91cc50851b\", \"dataset_id\": \"bronze.sales_orders\", \"load_filter\": \"load_date = '2026-11-13'\", \"status\": \"Passed\", \"dq_score\": 99.88, \"rating\": \"Good\", \"critical_failed_rules\": [], \"rules_total\": 6, \"rules_failed\": 0, \"gate\": \"PASS\"}",
+    "silver.sales_orders": "{\"run_id\": \"30c5adaf-3445-4a28-9348-4b2e7c728674\", \"dataset_id\": \"silver.sales_orders\", \"load_filter\": \"load_date = '2026-11-13'\", \"status\": \"Failed\", \"dq_score\": 99.49, \"rating\": \"Poor\", \"critical_failed_rules\": [\"R-SLV-002\", \"R-SLV-003\"], \"rules_total\": 18, \"rules_failed\": 4, \"gate\": \"BLOCK\"}",
+    "gold.fact_sales": "{\"run_id\": \"d841554e-d67e-4f42-a206-89b5481400e4\", \"dataset_id\": \"gold.fact_sales\", \"load_filter\": \"load_date = '2026-11-13'\", \"status\": \"Failed\", \"dq_score\": 82.32, \"rating\": \"Poor\", \"critical_failed_rules\": [\"R-GLD-007\", \"R-GLD-008\"], \"rules_total\": 13, \"rules_failed\": 2, \"gate\": \"BLOCK\"}",
+    "gold.dim_customer": "{\"run_id\": \"e43c099a-ba6e-4fa6-bf67-bf46fe86459f\", \"dataset_id\": \"gold.dim_customer\", \"load_filter\": \"\", \"status\": \"Failed\", \"dq_score\": 89.67, \"rating\": \"Poor\", \"critical_failed_rules\": [\"R-CUS-012\"], \"rules_total\": 13, \"rules_failed\": 5, \"gate\": \"BLOCK\"}",
+    "ref.country": "{\"run_id\": \"f58c6935-fd9f-4c91-b9c6-74c52e08b6a9\", \"dataset_id\": \"ref.country\", \"load_filter\": \"\", \"status\": \"Passed\", \"dq_score\": 100.0, \"rating\": \"Good\", \"critical_failed_rules\": [], \"rules_total\": 3, \"rules_failed\": 0, \"gate\": \"PASS\"}"
+  },
+  "compare": {
+    "bronze.sales_orders": {
+      "rules_old": 6,
+      "rules_new": 6,
+      "different": [],
+      "different_non_freshness": 0
+    },
+    "silver.sales_orders": {
+      "rules_old": 18,
+      "rules_new": 18,
+      "different": [],
+      "different_non_freshness": 0
+    },
+    "gold.fact_sales": {
+      "rules_old": 13,
+      "rules_new": 13,
+      "different": [],
+      "different_non_freshness": 0
+    },
+    "gold.dim_customer": {
+      "rules_old": 13,
+      "rules_new": 13,
+      "different": [],
+      "different_non_freshness": 0
+    },
+    "ref.country": {
+      "rules_old": 3,
+      "rules_new": 3,
+      "different": [],
+      "different_non_freshness": 0
+    }
+  },
+  "mismatches": [],
+  "result": "OK - registry points at DQ-Sales"
+}

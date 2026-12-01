@@ -25,6 +25,13 @@ spark.sql("""create table if not exists dq_config_log (log_ts timestamp, source 
 
 catalogue = {r.check_type: r.dimension for r in spark.table("dq_check_catalogue").collect()}
 dataset_ids = {r.dataset_id for r in spark.table("dq_dataset").collect()}
+for _c in ("workspace_id", "lakehouse_id"):          # v2: a dataset can live in another workspace
+    if _c not in spark.table("dq_dataset").columns: spark.sql(f"ALTER TABLE dq_dataset ADD COLUMNS ({_c} string)")
+existing_ds = {r.dataset_id: r.asDict() for r in spark.table("dq_dataset").collect()}
+def ids_for(e):
+    """workspace_id / lakehouse_id of an edit; an edit that omits them keeps the dataset's current location."""
+    old = existing_ds.get(e.get("dataset_id")) or {}
+    return ((e.get("workspace_id") or old.get("workspace_id") or "").strip(), (e.get("lakehouse_id") or old.get("lakehouse_id") or "").strip())
 rule_version = {r.rule_id: (r.version or 0) for r in spark.table("dq_rule").collect()}
 
 log, processed = [], {"dataset_edit": [], "rule_edit": [], "remediation_edit": []}
@@ -59,10 +66,12 @@ for e in read_pending("dataset_edit"):
     if e.get("sla_hours") is not None and e["sla_hours"] <= 0: errs.append("sla_hours must be greater than 0")
     t = (e.get("table_name") or "").strip()
     lh = (e.get("lakehouse") or "lh_dq").strip(); sc = (e.get("schema_name") or "dbo").strip()
-    ref = (t if sc.lower() == "dbo" else f"{sc}.{t}") if lh.lower() == "lh_dq" else f"{lh}.{sc}.{t}"
+    wsid, lhid = ids_for(e)
+    if wsid and lhid: ref = f"abfss://{wsid}@onelake.dfs.fabric.microsoft.com/{lhid}/Tables/{sc}/{t}"
+    else: ref = (t if sc.lower() == "dbo" else f"{sc}.{t}") if lh.lower() == "lh_dq" else f"{lh}.{sc}.{t}"
     if t:
-        try: spark.table(ref).limit(0).count()
-        except Exception: errs.append(f"table '{ref}' does not exist (lakehouse {lh})")
+        try: (spark.read.format("delta").load(ref) if wsid and lhid else spark.table(ref)).limit(0).count()
+        except Exception: errs.append(f"table '{t}' not found in lakehouse {lh}" + (f" (workspace {wsid})" if wsid else ""))
     if errs: note("dataset_edit", e, e.get("dataset_id") or "?", "Refused", "; ".join(errs))
     else: valid.append(e)
 rows = []
@@ -70,7 +79,7 @@ for e in last_valid(valid, "dataset_edit", "dataset_id"):
     rows.append({"dataset_id": e["dataset_id"].strip(), "lakehouse": e.get("lakehouse") or "lh_dq", "schema_name": e.get("schema_name") or "dbo",
                  "table_name": e["table_name"].strip(), "layer": e.get("layer"), "domain": e.get("domain"), "primary_key": e.get("primary_key"),
                  "owner_email": e.get("owner_email"), "sla_hours": e.get("sla_hours"), "load_date_column": e.get("load_date_column"),
-                 "pii_columns": e.get("pii_columns"), "is_active": bool(e.get("is_active"))})
+                 "pii_columns": e.get("pii_columns"), "is_active": bool(e.get("is_active")), "workspace_id": ids_for(e)[0] or None, "lakehouse_id": ids_for(e)[1] or None})
     note("dataset_edit", e, e["dataset_id"], "Applied", "")
     dataset_ids.add(e["dataset_id"].strip())
 if rows: upsert("dq_dataset", "dataset_id", rows)
