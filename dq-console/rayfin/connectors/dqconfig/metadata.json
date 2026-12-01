@@ -1,0 +1,292 @@
+{
+  "source": "dqconfig",
+  "connector": "fabric-sqldatabase",
+  "connectionString": "ckmyu4mnjwou3l42vpr5zjbmwi-pxwem3jdh6uudlfcpdx6rmjmze.database.fabric.microsoft.com",
+  "discoveredAt": "2026-11-30T11:13:15.705Z",
+  "schemas": [
+    {
+      "schemaName": "dbo",
+      "tables": [
+        {
+          "tableName": "dataset_edit",
+          "columns": [
+            {
+              "columnName": "edit_id",
+              "dataType": "int",
+              "isNullable": false,
+              "precision": 10,
+              "scale": 0,
+              "identity": {
+                "seed": "1",
+                "increment": "1"
+              }
+            },
+            {
+              "columnName": "dataset_id",
+              "dataType": "nvarchar",
+              "isNullable": false,
+              "maxLength": 100
+            },
+            {
+              "columnName": "lakehouse",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": 100
+            },
+            {
+              "columnName": "schema_name",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": 100
+            },
+            {
+              "columnName": "table_name",
+              "dataType": "nvarchar",
+              "isNullable": false,
+              "maxLength": 200
+            },
+            {
+              "columnName": "layer",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": 20
+            },
+            {
+              "columnName": "domain",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": 100
+            },
+            {
+              "columnName": "primary_key",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": 200
+            },
+            {
+              "columnName": "owner_email",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": 200
+            },
+            {
+              "columnName": "sla_hours",
+              "dataType": "int",
+              "isNullable": true,
+              "precision": 10,
+              "scale": 0
+            },
+            {
+              "columnName": "load_date_column",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": 100
+            },
+            {
+              "columnName": "pii_columns",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": 400
+            },
+            {
+              "columnName": "is_active",
+              "dataType": "bit",
+              "isNullable": false,
+              "default": "((1))"
+            },
+            {
+              "columnName": "modified_by",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": 200
+            },
+            {
+              "columnName": "modified_at",
+              "dataType": "datetime2",
+              "isNullable": true,
+              "datePrecision": 7,
+              "default": "(sysutcdatetime())"
+            },
+            {
+              "columnName": "applied",
+              "dataType": "bit",
+              "isNullable": false,
+              "default": "((0))"
+            }
+          ],
+          "primaryKeyColumns": [
+            "edit_id"
+          ]
+        },
+        {
+          "tableName": "remediation_edit",
+          "columns": [
+            {
+              "columnName": "edit_id",
+              "dataType": "int",
+              "isNullable": false,
+              "precision": 10,
+              "scale": 0,
+              "identity": {
+                "seed": "1",
+                "increment": "1"
+              }
+            },
+            {
+              "columnName": "dataset_id",
+              "dataType": "nvarchar",
+              "isNullable": false,
+              "maxLength": 100
+            },
+            {
+              "columnName": "rule_id",
+              "dataType": "nvarchar",
+              "isNullable": false,
+              "maxLength": 40
+            },
+            {
+              "columnName": "record_key",
+              "dataType": "nvarchar",
+              "isNullable": false,
+              "maxLength": 200
+            },
+            {
+              "columnName": "status",
+              "dataType": "nvarchar",
+              "isNullable": false,
+              "maxLength": 20
+            },
+            {
+              "columnName": "modified_by",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": 200
+            },
+            {
+              "columnName": "modified_at",
+              "dataType": "datetime2",
+              "isNullable": true,
+              "datePrecision": 7,
+              "default": "(sysutcdatetime())"
+            },
+            {
+              "columnName": "applied",
+              "dataType": "bit",
+              "isNullable": false,
+              "default": "((0))"
+            }
+          ],
+          "primaryKeyColumns": [
+            "edit_id"
+          ]
+        },
+        {
+          "tableName": "rule_edit",
+          "columns": [
+            {
+              "columnName": "edit_id",
+              "dataType": "int",
+              "isNullable": false,
+              "precision": 10,
+              "scale": 0,
+              "identity": {
+                "seed": "1",
+                "increment": "1"
+              }
+            },
+            {
+              "columnName": "rule_id",
+              "dataType": "nvarchar",
+              "isNullable": false,
+              "maxLength": 40
+            },
+            {
+              "columnName": "dataset_id",
+              "dataType": "nvarchar",
+              "isNullable": false,
+              "maxLength": 100
+            },
+            {
+              "columnName": "column_name",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": 200
+            },
+            {
+              "columnName": "dimension",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": 40
+            },
+            {
+              "columnName": "check_type",
+              "dataType": "nvarchar",
+              "isNullable": false,
+              "maxLength": 60
+            },
+            {
+              "columnName": "params_json",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": -1
+            },
+            {
+              "columnName": "threshold_pct",
+              "dataType": "decimal",
+              "isNullable": false,
+              "precision": 5,
+              "scale": 2
+            },
+            {
+              "columnName": "severity",
+              "dataType": "nvarchar",
+              "isNullable": false,
+              "maxLength": 20
+            },
+            {
+              "columnName": "weight",
+              "dataType": "int",
+              "isNullable": true,
+              "precision": 10,
+              "scale": 0
+            },
+            {
+              "columnName": "is_active",
+              "dataType": "bit",
+              "isNullable": false,
+              "default": "((1))"
+            },
+            {
+              "columnName": "description",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": 400
+            },
+            {
+              "columnName": "modified_by",
+              "dataType": "nvarchar",
+              "isNullable": true,
+              "maxLength": 200
+            },
+            {
+              "columnName": "modified_at",
+              "dataType": "datetime2",
+              "isNullable": true,
+              "datePrecision": 7,
+              "default": "(sysutcdatetime())"
+            },
+            {
+              "columnName": "applied",
+              "dataType": "bit",
+              "isNullable": false,
+              "default": "((0))"
+            }
+          ],
+          "primaryKeyColumns": [
+            "edit_id"
+          ]
+        }
+      ]
+    }
+  ]
+}

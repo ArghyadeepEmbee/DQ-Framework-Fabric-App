@@ -1,0 +1,19 @@
+EVALUATE
+TOPN(
+  20,
+  SELECTCOLUMNS(
+    dq_score_daily,
+    "run_date", dq_score_daily[run_date],
+    "dataset_id", dq_score_daily[dataset_id],
+    "dq_score", dq_score_daily[dq_score],
+    "status", dq_score_daily[status],
+    "rating", dq_score_daily[rating],
+    "rules_total", dq_score_daily[rules_total],
+    "rules_failed", dq_score_daily[rules_failed],
+    "critical_failed_rules", dq_score_daily[critical_failed_rules],
+    "layer", dq_score_daily[layer],
+    "domain", dq_score_daily[domain]
+  ),
+  [run_date], DESC,
+  [dataset_id], ASC
+)

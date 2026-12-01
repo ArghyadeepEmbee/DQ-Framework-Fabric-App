@@ -1,0 +1,5 @@
+/* Adjustments for running inside the Fabric App (no fake top bar; the portal provides it). */
+.app { grid-template-rows: 1fr !important; height: 100vh; }
+.app .rail { grid-column: 1; grid-row: 1; }
+.app .main { grid-column: 2; grid-row: 1; }
+body { margin: 0; }

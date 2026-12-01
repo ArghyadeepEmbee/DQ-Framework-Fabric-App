@@ -1,0 +1,6 @@
+dataset_id,layer,owner_team,owner_email_synthetic,why_in_pilot,rules,load_schedule
+bronze.sales_orders,Bronze,Sales Ops,sales.ops@example.com,Raw daily order feed; schema/volume/freshness gate,6,Daily 05:00
+silver.sales_orders,Silver,Sales Ops,sales.ops@example.com,Cleansed orders; the promotion gate to Gold,18,Daily 06:00
+gold.fact_sales,Gold,Finance Data,finance.data@example.com,Reporting fact table; reconciliation to Silver,13,Daily 07:00
+gold.dim_customer,Gold,CRM,crm.owner@example.com,"Customer master with Indian formats (PAN, GSTIN, PIN) and PII",13,Daily 04:00
+ref.country,Reference,Master Data,mdm.team@example.com,Reference list used by accuracy checks,3,Weekly

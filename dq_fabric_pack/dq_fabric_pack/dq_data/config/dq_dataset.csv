@@ -1,0 +1,6 @@
+dataset_id,lakehouse,schema_name,table_name,layer,domain,primary_key,owner_email,sla_hours,load_date_column,pii_columns,is_active
+bronze.sales_orders,lh_dq,dbo,bronze_sales_orders,Bronze,Sales,order_id,sales.ops@example.com,24,load_date,,True
+silver.sales_orders,lh_dq,dbo,silver_sales_orders,Silver,Sales,order_id,sales.ops@example.com,24,load_date,,True
+gold.fact_sales,lh_dq,dbo,fact_sales,Gold,Sales,sales_key,finance.data@example.com,24,load_date,,True
+gold.dim_customer,lh_dq,dbo,dim_customer,Gold,Customer,customer_id,crm.owner@example.com,168,,"customer_name,email,phone,pan,gstin",True
+ref.country,lh_dq,dbo,ref_country,Reference,Master Data,country_code,mdm.team@example.com,720,,,True

@@ -1,0 +1,87 @@
+{
+  "properties": {
+    "description": "Runs nb_dq_engine for every active dataset in dq_dataset, then rebuilds the reporting tables. load_date (optional) filters incremental tables on their load_date_column; as_of_ts (optional) sets the freshness clock. Never blocks.",
+    "parameters": {
+      "load_date": { "type": "string", "defaultValue": "" },
+      "as_of_ts": { "type": "string", "defaultValue": "" }
+    },
+    "activities": [
+      {
+        "name": "Sync config",
+        "description": "Applies pending rule/dataset/quarantine edits from the app's config database to lh_dq. 'Completed' below means a sync problem never stops the checks.",
+        "type": "TridentNotebook",
+        "dependsOn": [],
+        "policy": { "timeout": "0.00:30:00", "retry": 0, "retryIntervalInSeconds": 30, "secureOutput": false, "secureInput": false },
+        "typeProperties": { "notebookId": "__NB_SYNC__", "workspaceId": "__WS__" }
+      },
+      {
+        "name": "Lookup datasets",
+        "type": "Lookup",
+        "dependsOn": [ { "activity": "Sync config", "dependencyConditions": [ "Completed" ] } ],
+        "policy": { "timeout": "0.00:10:00", "retry": 1, "retryIntervalInSeconds": 30, "secureOutput": false, "secureInput": false },
+        "typeProperties": {
+          "source": { "type": "LakehouseTableSource" },
+          "firstRowOnly": false,
+          "datasetSettings": {
+            "annotations": [],
+            "linkedService": {
+              "name": "lh_dq",
+              "properties": {
+                "annotations": [],
+                "type": "Lakehouse",
+                "typeProperties": { "workspaceId": "__WS__", "artifactId": "__LH__", "rootFolder": "Tables" }
+              }
+            },
+            "type": "LakehouseTable",
+            "schema": [],
+            "typeProperties": { "table": "dq_dataset" }
+          }
+        }
+      },
+      {
+        "name": "Active datasets",
+        "type": "Filter",
+        "dependsOn": [ { "activity": "Lookup datasets", "dependencyConditions": [ "Succeeded" ] } ],
+        "typeProperties": {
+          "items": { "value": "@activity('Lookup datasets').output.value", "type": "Expression" },
+          "condition": { "value": "@equals(toLower(string(item()?.is_active)), 'true')", "type": "Expression" }
+        }
+      },
+      {
+        "name": "For each dataset",
+        "type": "ForEach",
+        "dependsOn": [ { "activity": "Active datasets", "dependencyConditions": [ "Succeeded" ] } ],
+        "typeProperties": {
+          "items": { "value": "@activity('Active datasets').output.value", "type": "Expression" },
+          "isSequential": true,
+          "activities": [
+            {
+              "name": "DQ check",
+              "type": "TridentNotebook",
+              "dependsOn": [],
+              "policy": { "timeout": "0.02:00:00", "retry": 0, "retryIntervalInSeconds": 30, "secureOutput": false, "secureInput": false },
+              "typeProperties": {
+                "notebookId": "__NB_ENGINE__",
+                "workspaceId": "__WS__",
+                "parameters": {
+                  "dataset_id": { "value": { "value": "@item().dataset_id", "type": "Expression" }, "type": "string" },
+                  "pipeline_run_id": { "value": { "value": "@pipeline().RunId", "type": "Expression" }, "type": "string" },
+                  "load_filter": { "value": { "value": "@if(or(empty(pipeline().parameters.load_date), empty(coalesce(item()?.load_date_column, ''))), '', concat(item()?.load_date_column, ' = ''', pipeline().parameters.load_date, ''''))", "type": "Expression" }, "type": "string" },
+                  "as_of_ts": { "value": { "value": "@pipeline().parameters.as_of_ts", "type": "Expression" }, "type": "string" },
+                  "fail_on_critical": { "value": "false", "type": "string" }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "Rebuild reporting tables",
+        "type": "TridentNotebook",
+        "dependsOn": [ { "activity": "For each dataset", "dependencyConditions": [ "Completed" ] } ],
+        "policy": { "timeout": "0.01:00:00", "retry": 0, "retryIntervalInSeconds": 30, "secureOutput": false, "secureInput": false },
+        "typeProperties": { "notebookId": "__NB_REPORTING__", "workspaceId": "__WS__" }
+      }
+    ]
+  }
+}

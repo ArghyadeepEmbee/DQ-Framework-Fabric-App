@@ -1,0 +1,58 @@
+id: dq-console
+name: dq-console
+version: 1.0.0
+services:
+  functions:
+    enabled: true
+    path: packages/functions
+    buildCommand: npm run build
+    auth:
+      type: application
+  auth:
+    enabled: true
+    fabric:
+      enabled: true
+      externalEntraExchange: true
+    password:
+      enabled: false
+    allowedRedirectUris:
+      - http://localhost:5173
+      - http://localhost:5174
+      - http://127.0.0.1:5174
+      - https://high-petal-f2dfd5f1be-southeastasia.webapp.fabricapps.net
+  data:
+    enabled: false
+    path: packages/data
+    buildCommand: npm run build
+  staticHosting:
+    enabled: true
+    path: packages/frontend
+    folder: dist
+    buildCommand: npm run build:fabric
+    indexDocument: index.html
+    assetAccess: protected
+    embedded:
+      only: false
+  storage:
+    enabled: false
+connectors:
+  - name: dqmodel
+    config:
+      workspaceId: 6d46ec7d-3f23-41a9-aca2-78efe8b12cc9
+      itemId: bfe7fda6-e93b-451e-a3d1-e7b17de73d08
+    auth:
+      type: delegated
+    version: "1"
+    operations:
+      - name: executeQuery
+    type: fabric-semanticmodel
+  - name: dqconfig
+    type: fabric-sqldatabase
+    config:
+      workspaceId: 6d46ec7d-3f23-41a9-aca2-78efe8b12cc9
+      itemId: bac33bd4-4efc-4f56-9a72-af81e15fe4c8
+    auth:
+      type: application
+    operations:
+      - name: read
+      - name: create

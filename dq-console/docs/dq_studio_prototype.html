@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DQ Studio – Fabric Data Quality App (Prototype)</title>
+<style>
+:root{
+  --bg:#f5f5f5; --panel:#fff; --ink:#242424; --ink2:#616161; --ink3:#8a8a8a; --line:#e0e0e0; --line2:#ebebeb;
+  --brand:#117865; --brand2:#0c5e4f; --brandSoft:#e6f2ef; --rail:#1b1a19;
+  --good:#107c10; --goodSoft:#dff6dd; --warn:#a35e00; --warnSoft:#fff4ce; --bad:#c50f1f; --badSoft:#fde7e9;
+  --info:#0f6cbd; --infoSoft:#ebf3fc; --r:6px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:"Segoe UI","Segoe UI Web",-apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue",Arial,sans-serif;font-size:14px;color:var(--ink);background:var(--bg)}
+button{font:inherit;cursor:pointer}
+input,select,textarea{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:56px 1fr;grid-template-rows:48px 1fr;height:100vh}
+/* top bar */
+.top{grid-column:1/3;background:var(--brand);color:#fff;display:flex;align-items:center;gap:14px;padding:0 16px}
+.top .waffle{width:24px;height:24px;display:grid;grid-template-columns:repeat(3,4px);gap:4px;align-content:center;justify-content:center}
+.top .waffle i{width:4px;height:4px;background:#fff;border-radius:1px}
+.top .prod{font-weight:600;font-size:15px}
+.top .crumb{opacity:.85;font-size:13px}
+.top .crumb b{font-weight:600;opacity:1}
+.top .sp{flex:1}
+.top .search{background:rgba(255,255,255,.16);border:0;border-radius:4px;color:#fff;padding:6px 10px;width:260px}
+.top .search::placeholder{color:rgba(255,255,255,.8)}
+.top .proto{background:#fff3;border:1px solid #fff6;border-radius:12px;padding:2px 10px;font-size:12px}
+.top .avatar{width:30px;height:30px;border-radius:50%;background:#fff;color:var(--brand);display:grid;place-items:center;font-weight:700;font-size:12px}
+/* rail */
+.rail{background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding-top:8px;gap:2px}
+.rail button{width:48px;height:52px;border:0;background:none;border-radius:6px;color:var(--ink2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px}
+.rail button:hover{background:var(--bg)}
+.rail button.on{color:var(--brand);background:var(--brandSoft)}
+.rail svg{width:20px;height:20px}
+/* main */
+.main{overflow:auto;display:flex;flex-direction:column}
+.itemhead{background:var(--panel);border-bottom:1px solid var(--line);padding:12px 24px 0}
+.itemhead .row{display:flex;align-items:center;gap:12px}
+.itemicon{width:32px;height:32px;border-radius:6px;background:var(--brandSoft);display:grid;place-items:center;color:var(--brand)}
+.itemhead h1{font-size:18px;margin:0;font-weight:600}
+.itemhead .meta{color:var(--ink2);font-size:12px}
+.tabs{display:flex;gap:4px;margin-top:10px}
+.tabs button{border:0;background:none;padding:10px 12px;color:var(--ink2);border-bottom:2px solid transparent;font-weight:500}
+.tabs button:hover{color:var(--ink)}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--brand);font-weight:600}
+.ribbon{display:flex;gap:6px;padding:10px 24px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.content{padding:20px 24px 40px;max-width:1400px;width:100%}
+/* buttons */
+.btn{border:1px solid var(--line);background:#fff;border-radius:4px;padding:6px 12px;display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-weight:500}
+.btn:hover{background:#f5f5f5}
+.btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.pri:hover{background:var(--brand2)}
+.btn.sm{padding:3px 8px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn svg{width:16px;height:16px}
+.link{color:var(--info);background:none;border:0;padding:0;font-weight:500}
+.link:hover{text-decoration:underline}
+/* cards */
+.grid{display:grid;gap:16px}
+.g5{grid-template-columns:repeat(5,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+.g2{grid-template-columns:2fr 1fr}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px}
+.card h3{margin:0 0 12px;font-size:14px;font-weight:600}
+.card .sub{color:var(--ink2);font-size:12px}
+.kpi .lbl{color:var(--ink2);font-size:12px;font-weight:500}
+.kpi .val{font-size:28px;font-weight:600;margin-top:6px;line-height:1}
+.kpi .note{font-size:12px;color:var(--ink2);margin-top:6px}
+.dscard{cursor:pointer;transition:box-shadow .15s}
+.dscard:hover{box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.dshead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.dsname{font-weight:600;font-size:15px}
+.dsrow{display:flex;align-items:center;gap:16px;margin-top:12px}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:12px;color:var(--ink2)}
+.facts b{color:var(--ink);font-weight:600}
+/* badges */
+.badge{display:inline-flex;align-items:center;gap:4px;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:600;white-space:nowrap}
+.b-pass,.b-Passed{background:var(--goodSoft);color:var(--good)}
+.b-fail,.b-Failed{background:var(--badSoft);color:var(--bad)}
+.b-Warning{background:var(--warnSoft);color:var(--warn)}
+.b-Critical{background:var(--badSoft);color:var(--bad)}
+.b-Info{background:var(--infoSoft);color:var(--info)}
+.b-neutral{background:#f0f0f0;color:var(--ink2)}
+.b-New{background:var(--infoSoft);color:var(--info)}
+.b-Fixed{background:var(--goodSoft);color:var(--good)}
+.b-Ignored{background:#f0f0f0;color:var(--ink2)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+/* tables */
+table{border-collapse:collapse;width:100%}
+th{text-align:left;font-size:12px;color:var(--ink2);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;background:#fafafa}
+td{padding:8px 10px;border-bottom:1px solid var(--line2);vertical-align:middle}
+tr.click{cursor:pointer}
+tr.click:hover td{background:#f7f9f9}
+tr.sel td{background:var(--brandSoft)}
+.mono{font-family:Consolas,"Cascadia Mono",Menlo,monospace;font-size:12px}
+.muted{color:var(--ink2)}
+.bar{height:8px;background:#eee;border-radius:4px;position:relative;min-width:90px}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
+.bar .th{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.toolbar select,.toolbar input{border:1px solid var(--line);border-radius:4px;padding:5px 8px;background:#fff}
+.chip{border:1px solid var(--line);border-radius:14px;padding:3px 10px;background:#fff;font-size:12px}
+.chip.on{background:var(--brandSoft);border-color:var(--brand);color:var(--brand2);font-weight:600}
+/* drawer & modal */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.32);display:none;z-index:20}
+.scrim.on{display:block}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:520px;max-width:96vw;background:#fff;box-shadow:-4px 0 24px rgba(0,0,0,.18);transform:translateX(100%);transition:transform .2s;z-index:21;display:flex;flex-direction:column}
+.drawer.on{transform:none}
+.drawer header{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.drawer header h2{margin:0;font-size:16px}
+.drawer .body{padding:16px 20px;overflow:auto;flex:1}
+.drawer footer{padding:12px 20px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+.x{border:0;background:none;font-size:20px;color:var(--ink2);width:32px;height:32px;border-radius:4px}
+.x:hover{background:var(--bg)}
+.field{margin-bottom:14px}
+.field label{display:block;font-size:12px;font-weight:600;margin-bottom:4px}
+.field .hint{font-size:12px;color:var(--ink2);margin-top:3px}
+.field input,.field select,.field textarea{width:100%;border:1px solid #d1d1d1;border-radius:4px;padding:6px 8px;background:#fff}
+.field textarea{min-height:60px;resize:vertical}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.switch{position:relative;width:36px;height:20px;border-radius:10px;background:#c7c7c7;border:0;flex:none}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}
+.switch.on{background:var(--brand)}
+.switch.on::after{left:19px}
+.steps{display:flex;gap:0;margin-bottom:18px}
+.steps div{flex:1;font-size:12px;color:var(--ink3);border-bottom:3px solid var(--line);padding:6px 0;font-weight:600}
+.steps div.on{color:var(--brand);border-color:var(--brand)}
+.steps div.done{color:var(--ink);border-color:var(--brand)}
+pre.json{background:#fafafa;border:1px solid var(--line);border-radius:4px;padding:10px;font-size:12px;overflow:auto;max-height:260px;margin:0}
+/* run log */
+.log{background:#1e1e1e;color:#d4d4d4;border-radius:6px;padding:12px;font-family:Consolas,Menlo,monospace;font-size:12px;height:260px;overflow:auto;white-space:pre-wrap}
+.log .ok{color:#6ccb5f}.log .er{color:#ff6b6b}.log .wa{color:#f2c94c}.log .dim{color:#888}
+.progress{height:4px;background:#e6e6e6;border-radius:2px;overflow:hidden;margin:10px 0}
+.progress i{display:block;height:100%;background:var(--brand);width:0;transition:width .3s}
+/* toast */
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(20px);background:#242424;color:#fff;padding:10px 16px;border-radius:6px;opacity:0;transition:all .2s;z-index:40;font-size:13px;pointer-events:none}
+.toast.on{opacity:1;transform:translateX(-50%)}
+.empty{padding:30px;text-align:center;color:var(--ink2)}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--ink2);flex-wrap:wrap}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.banner{background:var(--infoSoft);border:1px solid #b4d6fa;border-radius:6px;padding:10px 14px;font-size:13px;margin-bottom:16px;display:flex;gap:10px;align-items:center}
+.banner.bad{background:var(--badSoft);border-color:#f1bbbc}
+@media (max-width:1100px){.g5{grid-template-columns:repeat(3,1fr)}.g3,.g2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="waffle"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <span class="prod">Fabric</span>
+    <span class="crumb">DQ-Demo workspace &nbsp;›&nbsp; <b>DQ Studio</b></span>
+    <span class="sp"></span>
+    <input class="search" placeholder="Search" aria-label="Search">
+    <span class="proto">Prototype · sample data</span>
+    <span class="avatar">TG</span>
+  </div>
+  <nav class="rail" id="rail"></nav>
+  <main class="main">
+    <div class="itemhead">
+      <div class="row">
+        <div class="itemicon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></div>
+        <div>
+          <h1>Sales data quality</h1>
+          <div class="meta">Data Quality item · Lakehouse <b>lh_sales</b> · Owner Tapas G. · <span id="lastRunMeta"></span></div>
+        </div>
+      </div>
+      <div class="tabs" id="tabs"></div>
+    </div>
+    <div class="ribbon" id="ribbon"></div>
+    <div class="content" id="view"></div>
+  </main>
+</div>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true"></aside>
+<div class="toast" id="toast"></div>
+
+<script>
+const DATA = {"runs": [{"run_id": "8d19b6a9-d221-418b-a6b1-dd1349eacf57", "pipeline_run_id": "manual", "dataset_id": "sales_customers", "start_ts": "2026-11-19 15:56:19.299199", "end_ts": "2026-11-19 15:56:22.661061", "status": "Failed", "dq_score": 98.86, "records_checked": 605, "rules_total": 9, "rules_failed": 5, "critical_failed": 1, "run_date": "2026-11-19"}, {"run_id": "b6b3125c-8e86-46a6-9381-8713281a60aa", "pipeline_run_id": "manual", "dataset_id": "sales_products", "start_ts": "2026-11-19 15:56:24.231698", "end_ts": "2026-11-19 15:56:25.863354", "status": "Failed", "dq_score": 74.91, "records_checked": 61, "rules_total": 5, "rules_failed": 5, "critical_failed": 3, "run_date": "2026-11-19"}, {"run_id": "651bc69e-3380-413e-9224-c27e713b4302", "pipeline_run_id": "manual", "dataset_id": "sales_orders", "start_ts": "2026-11-19 15:56:27.046678", "end_ts": "2026-11-19 15:56:30.171513", "status": "Failed", "dq_score": 99.84, "records_checked": 8010, "rules_total": 16, "rules_failed": 3, "critical_failed": 2, "run_date": "2026-11-19"}], "results": [{"rule_id": "ORD-001", "dataset_id": "sales_orders", "column_name": "order_id", "dimension": "Completeness", "check_type": "not_null", "severity": "Critical", "threshold_pct": 100.0, "records_checked": 8010, "records_failed": 0, "pass_pct": 100.0, "metric_value": 0.0, "status": "Pass", "detail": "0 of 8010 rows failed", "sample_failed_keys": "[]"}, {"rule_id": "ORD-002", "dataset_id": "sales_orders", "column_name": "order_id", "dimension": "Uniqueness", "check_type": "unique", "severity": "Critical", "threshold_pct": 100.0, "records_checked": 8010, "records_failed": 20, "pass_pct": 99.7503, "metric_value": 20.0, "status": "Fail", "detail": "20 of 8010 rows failed", "sample_failed_keys": "[\"SO100676\", \"SO100676\", \"SO101151\", \"SO101151\", \"SO101333\", \"SO101333\", \"SO101495\", \"SO101495\", \"SO102745\", \"SO102745\", \"SO104023\", \"SO104023\", \"SO105835\", \"SO105835\", \"SO105967\", \"SO105967\", \"SO106461\", \"SO106461\", \"SO106958\", \"SO106958\"]"}, {"rule_id": "ORD-003", "dataset_id": "sales_orders", "column_name": "customer_id", "dimension": "Completeness", "check_type": "not_null", "severity": "Critical", "threshold_pct": 99.5, "records_checked": 8010, "records_failed": 25, "pass_pct": 99.6879, "metric_value": 25.0, "status": "Pass", "detail": "25 of 8010 rows failed", "sample_failed_keys": "[\"SO100264\", \"SO100293\", \"SO100987\", \"SO101033\", \"SO101148\", \"SO101483\", \"SO101662\", \"SO101967\", \"SO102019\", \"SO102452\", \"SO102787\", \"SO102994\", \"SO103701\", \"SO103882\", \"SO105108\", \"SO105711\", \"SO106404\", \"SO106611\", \"SO106650\", \"SO106683\"]"}, {"rule_id": "ORD-004", "dataset_id": "sales_orders", "column_name": "customer_id", "dimension": "Referential integrity", "check_type": "foreign_key", "severity": "Critical", "threshold_pct": 99.9, "records_checked": 8010, "records_failed": 40, "pass_pct": 99.5006, "metric_value": 40.0, "status": "Fail", "detail": "40 of 8010 rows failed", "sample_failed_keys": "[\"SO100471\", \"SO100504\", \"SO100547\", \"SO100583\", \"SO100645\", \"SO100669\", \"SO101128\", \"SO101675\", \"SO101717\", \"SO102059\", \"SO102293\", \"SO102660\", \"SO103165\", \"SO103237\", \"SO103357\", \"SO103628\", \"SO104168\", \"SO104301\", \"SO104618\", \"SO105024\"]"}, {"rule_id": "ORD-005", "dataset_id": "sales_orders", "column_name": "product_id", "dimension": "Referential integrity", "check_type": "foreign_key", "severity": "Critical", "threshold_pct": 99.5, "records_checked": 8010, "records_failed": 6, "pass_pct": 99.9251, "metric_value": 6.0, "status": "Pass", "detail": "6 of 8010 rows failed", "sample_failed_keys": "[\"SO100898\", \"SO103956\", \"SO104560\", \"SO105323\", \"SO106154\", \"SO107251\"]"}, {"rule_id": "ORD-006", "dataset_id": "sales_orders", "column_name": "quantity", "dimension": "Validity", "check_type": "range", "severity": "Warning", "threshold_pct": 99.0, "records_checked": 8010, "records_failed": 12, "pass_pct": 99.8502, "metric_value": 12.0, "status": "Pass", "detail": "12 of 8010 rows failed", "sample_failed_keys": "[\"SO100185\", \"SO101096\", \"SO102050\", \"SO103610\", \"SO104358\", \"SO105976\", \"SO106263\", \"SO106399\", \"SO106705\", \"SO106777\", \"SO106805\", \"SO106965\"]"}, {"rule_id": "ORD-007", "dataset_id": "sales_orders", "column_name": "net_amount", "dimension": "Validity", "check_type": "range", "severity": "Warning", "threshold_pct": 99.0, "records_checked": 8010, "records_failed": 30, "pass_pct": 99.6255, "metric_value": 30.0, "status": "Pass", "detail": "30 of 8010 rows failed", "sample_failed_keys": "[\"SO100069\", \"SO100723\", \"SO100907\", \"SO101065\", \"SO101553\", \"SO101572\", \"SO101917\", \"SO102212\", \"SO102306\", \"SO102422\", \"SO102729\", \"SO103151\", \"SO103351\", \"SO103839\", \"SO104492\", \"SO104529\", \"SO104812\", \"SO105044\", \"SO105161\", \"SO105326\"]"}, {"rule_id": "ORD-008", "dataset_id": "sales_orders", "column_name": null, "dimension": "Consistency", "check_type": "cross_column", "severity": "Warning", "threshold_pct": 99.0, "records_checked": 8010, "records_failed": 22, "pass_pct": 99.7253, "metric_value": 22.0, "status": "Pass", "detail": "22 of 8010 rows failed", "sample_failed_keys": "[\"SO100050\", \"SO100501\", \"SO100503\", \"SO100875\", \"SO101191\", \"SO101215\", \"SO101483\", \"SO101618\", \"SO102540\", \"SO102757\", \"SO103007\", \"SO103164\", \"SO103458\", \"SO103861\", \"SO104041\", \"SO104410\", \"SO104721\", \"SO104883\", \"SO105055\", \"SO106097\"]"}, {"rule_id": "ORD-009", "dataset_id": "sales_orders", "column_name": "status", "dimension": "Validity", "check_type": "allowed_values", "severity": "Warning", "threshold_pct": 99.0, "records_checked": 8010, "records_failed": 15, "pass_pct": 99.8127, "metric_value": 15.0, "status": "Pass", "detail": "15 of 8010 rows failed", "sample_failed_keys": "[\"SO100122\", \"SO101576\", \"SO101638\", \"SO101709\", \"SO102267\", \"SO102419\", \"SO103407\", \"SO104014\", \"SO104561\", \"SO105930\", \"SO105950\", \"SO106212\", \"SO106835\", \"SO106970\", \"SO107918\"]"}, {"rule_id": "ORD-010", "dataset_id": "sales_orders", "column_name": null, "dimension": "Business rule", "check_type": "custom_sql", "severity": "Warning", "threshold_pct": 100.0, "records_checked": 8010, "records_failed": 8, "pass_pct": 99.9001, "metric_value": 8.0, "status": "Fail", "detail": "8 of 8010 rows failed", "sample_failed_keys": "[\"SO101727\", \"SO101953\", \"SO102115\", \"SO102766\", \"SO103738\", \"SO104633\", \"SO105639\", \"SO106990\"]"}, {"rule_id": "ORD-011", "dataset_id": "sales_orders", "column_name": null, "dimension": "Business rule", "check_type": "custom_sql", "severity": "Warning", "threshold_pct": 99.0, "records_checked": 8010, "records_failed": 18, "pass_pct": 99.7753, "metric_value": 18.0, "status": "Pass", "detail": "18 of 8010 rows failed", "sample_failed_keys": "[\"SO100216\", \"SO101322\", \"SO101491\", \"SO101510\", \"SO101812\", \"SO102143\", \"SO102724\", \"SO102758\", \"SO103654\", \"SO103665\", \"SO106400\", \"SO106943\", \"SO106953\", \"SO107113\", \"SO107355\", \"SO107653\", \"SO107841\", \"SO107975\"]"}, {"rule_id": "ORD-012", "dataset_id": "sales_orders", "column_name": null, "dimension": "Uniqueness", "check_type": "duplicate_rows", "severity": "Info", "threshold_pct": 99.5, "records_checked": 8010, "records_failed": 20, "pass_pct": 99.7503, "metric_value": 20.0, "status": "Pass", "detail": "20 of 8010 rows failed", "sample_failed_keys": "[\"SO100676\", \"SO100676\", \"SO101151\", \"SO101151\", \"SO101333\", \"SO101333\", \"SO101495\", \"SO101495\", \"SO102745\", \"SO102745\", \"SO104023\", \"SO104023\", \"SO105835\", \"SO105835\", \"SO105967\", \"SO105967\", \"SO106461\", \"SO106461\", \"SO106958\", \"SO106958\"]"}, {"rule_id": "ORD-016", "dataset_id": "sales_orders", "column_name": "order_date", "dimension": "Completeness", "check_type": "not_null", "severity": "Critical", "threshold_pct": 100.0, "records_checked": 8010, "records_failed": 0, "pass_pct": 100.0, "metric_value": 0.0, "status": "Pass", "detail": "0 of 8010 rows failed", "sample_failed_keys": "[]"}, {"rule_id": "ORD-013", "dataset_id": "sales_orders", "column_name": "load_ts", "dimension": "Timeliness", "check_type": "freshness", "severity": "Critical", "threshold_pct": 100.0, "records_checked": 8010, "records_failed": 0, "pass_pct": 100.0, "metric_value": 3.01, "status": "Pass", "detail": "last load 3.0 h ago (SLA 24 h)", "sample_failed_keys": "[]"}, {"rule_id": "ORD-014", "dataset_id": "sales_orders", "column_name": null, "dimension": "Volume", "check_type": "volume_change", "severity": "Warning", "threshold_pct": 100.0, "records_checked": 8010, "records_failed": 0, "pass_pct": 100.0, "metric_value": 8010.0, "status": "Pass", "detail": "8010 rows; no history yet (baseline set)", "sample_failed_keys": "[]"}, {"rule_id": "ORD-015", "dataset_id": "sales_orders", "column_name": null, "dimension": "Schema", "check_type": "schema_drift", "severity": "Critical", "threshold_pct": 100.0, "records_checked": 8010, "records_failed": 0, "pass_pct": 100.0, "metric_value": 0.0, "status": "Pass", "detail": "no drift", "sample_failed_keys": "[]"}, {"rule_id": "CUS-005", "dataset_id": "sales_customers", "column_name": "phone", "dimension": "Validity", "check_type": "regex", "severity": "Warning", "threshold_pct": 98.0, "records_checked": 605, "records_failed": 16, "pass_pct": 97.3554, "metric_value": 16.0, "status": "Fail", "detail": "16 of 605 rows failed", "sample_failed_keys": "[\"C00029\", \"C00072\", \"C00100\", \"C00159\", \"C00159\", \"C00177\", \"C00187\", \"C00194\", \"C00224\", \"C00314\", \"C00354\", \"C00384\", \"C00511\", \"C00549\", \"C00577\", \"C00582\"]"}, {"rule_id": "CUS-006", "dataset_id": "sales_customers", "column_name": "gstin", "dimension": "Validity", "check_type": "regex", "severity": "Warning", "threshold_pct": 99.0, "records_checked": 605, "records_failed": 9, "pass_pct": 98.5124, "metric_value": 9.0, "status": "Fail", "detail": "9 of 605 rows failed", "sample_failed_keys": "[\"C00128\", \"C00156\", \"C00302\", \"C00344\", \"C00348\", \"C00401\", \"C00454\", \"C00473\", \"C00551\"]"}, {"rule_id": "CUS-007", "dataset_id": "sales_customers", "column_name": "state_code", "dimension": "Validity", "check_type": "allowed_values", "severity": "Warning", "threshold_pct": 100.0, "records_checked": 605, "records_failed": 6, "pass_pct": 99.0083, "metric_value": 6.0, "status": "Fail", "detail": "6 of 605 rows failed", "sample_failed_keys": "[\"C00032\", \"C00040\", \"C00124\", \"C00299\", \"C00320\", \"C00551\"]"}, {"rule_id": "CUS-008", "dataset_id": "sales_customers", "column_name": "load_ts", "dimension": "Timeliness", "check_type": "freshness", "severity": "Critical", "threshold_pct": 100.0, "records_checked": 605, "records_failed": 0, "pass_pct": 100.0, "metric_value": 2.0, "status": "Pass", "detail": "last load 2.0 h ago (SLA 24 h)", "sample_failed_keys": "[]"}, {"rule_id": "CUS-009", "dataset_id": "sales_customers", "column_name": null, "dimension": "Volume", "check_type": "row_count_min", "severity": "Critical", "threshold_pct": 100.0, "records_checked": 605, "records_failed": 0, "pass_pct": 100.0, "metric_value": 605.0, "status": "Pass", "detail": "605 rows (min 100)", "sample_failed_keys": "[]"}, {"rule_id": "CUS-001", "dataset_id": "sales_customers", "column_name": "customer_id", "dimension": "Completeness", "check_type": "not_null", "severity": "Critical", "threshold_pct": 100.0, "records_checked": 605, "records_failed": 0, "pass_pct": 100.0, "metric_value": 0.0, "status": "Pass", "detail": "0 of 605 rows failed", "sample_failed_keys": "[]"}, {"rule_id": "CUS-002", "dataset_id": "sales_customers", "column_name": "customer_id", "dimension": "Uniqueness", "check_type": "unique", "severity": "Critical", "threshold_pct": 100.0, "records_checked": 605, "records_failed": 10, "pass_pct": 98.3471, "metric_value": 10.0, "status": "Fail", "detail": "10 of 605 rows failed", "sample_failed_keys": "[\"C00103\", \"C00103\", \"C00159\", \"C00159\", \"C00172\", \"C00172\", \"C00198\", \"C00198\", \"C00510\", \"C00510\"]"}, {"rule_id": "CUS-003", "dataset_id": "sales_customers", "column_name": "email", "dimension": "Completeness", "check_type": "not_null", "severity": "Warning", "threshold_pct": 98.0, "records_checked": 605, "records_failed": 12, "pass_pct": 98.0165, "metric_value": 12.0, "status": "Pass", "detail": "12 of 605 rows failed", "sample_failed_keys": "[\"C00084\", \"C00093\", \"C00182\", \"C00189\", \"C00206\", \"C00233\", \"C00259\", \"C00267\", \"C00360\", \"C00412\", \"C00441\", \"C00512\"]"}, {"rule_id": "CUS-004", "dataset_id": "sales_customers", "column_name": "email", "dimension": "Validity", "check_type": "regex", "severity": "Warning", "threshold_pct": 98.0, "records_checked": 605, "records_failed": 18, "pass_pct": 97.0248, "metric_value": 18.0, "status": "Fail", "detail": "18 of 605 rows failed", "sample_failed_keys": "[\"C00002\", \"C00005\", \"C00013\", \"C00021\", \"C00061\", \"C00063\", \"C00097\", \"C00098\", \"C00173\", \"C00264\", \"C00335\", \"C00348\", \"C00383\", \"C00394\", \"C00463\", \"C00537\", \"C00542\", \"C00571\"]"}, {"rule_id": "PRD-003", "dataset_id": "sales_products", "column_name": "unit_price", "dimension": "Validity", "check_type": "range", "severity": "Warning", "threshold_pct": 100.0, "records_checked": 61, "records_failed": 1, "pass_pct": 98.3607, "metric_value": 1.0, "status": "Fail", "detail": "1 of 61 rows failed", "sample_failed_keys": "[\"P0008\"]"}, {"rule_id": "PRD-004", "dataset_id": "sales_products", "column_name": "category", "dimension": "Validity", "check_type": "allowed_values", "severity": "Warning", "threshold_pct": 100.0, "records_checked": 61, "records_failed": 1, "pass_pct": 98.3607, "metric_value": 1.0, "status": "Fail", "detail": "1 of 61 rows failed", "sample_failed_keys": "[\"P0014\"]"}, {"rule_id": "PRD-005", "dataset_id": "sales_products", "column_name": "load_ts", "dimension": "Timeliness", "check_type": "freshness", "severity": "Critical", "threshold_pct": 100.0, "records_checked": 61, "records_failed": 1, "pass_pct": 0.0, "metric_value": 52.0, "status": "Fail", "detail": "last load 52.0 h ago (SLA 24 h)", "sample_failed_keys": "[]"}, {"rule_id": "PRD-001", "dataset_id": "sales_products", "column_name": "product_id", "dimension": "Uniqueness", "check_type": "unique", "severity": "Critical", "threshold_pct": 100.0, "records_checked": 61, "records_failed": 2, "pass_pct": 96.7213, "metric_value": 2.0, "status": "Fail", "detail": "2 of 61 rows failed", "sample_failed_keys": "[\"P0021\", \"P0021\"]"}, {"rule_id": "PRD-002", "dataset_id": "sales_products", "column_name": "unit_price", "dimension": "Completeness", "check_type": "not_null", "severity": "Critical", "threshold_pct": 100.0, "records_checked": 61, "records_failed": 2, "pass_pct": 96.7213, "metric_value": 2.0, "status": "Fail", "detail": "2 of 61 rows failed", "sample_failed_keys": "[\"P0013\", \"P0023\"]"}], "rules": [{"rule_id": "ORD-002", "dataset_id": "sales_orders", "column_name": "order_id", "dimension": "Uniqueness", "check_type": "unique", "params_json": "{}", "threshold_pct": 100.0, "severity": "Critical", "description": "Order ID is unique"}, {"rule_id": "ORD-003", "dataset_id": "sales_orders", "column_name": "customer_id", "dimension": "Completeness", "check_type": "not_null", "params_json": "{}", "threshold_pct": 99.5, "severity": "Critical", "description": "Customer on every order"}, {"rule_id": "ORD-004", "dataset_id": "sales_orders", "column_name": "customer_id", "dimension": "Referential integrity", "check_type": "foreign_key", "params_json": "{\"ref_table\": \"sales_customers\", \"ref_column\": \"customer_id\"}", "threshold_pct": 99.9, "severity": "Critical", "description": "Customer exists in customer master"}, {"rule_id": "ORD-005", "dataset_id": "sales_orders", "column_name": "product_id", "dimension": "Referential integrity", "check_type": "foreign_key", "params_json": "{\"ref_table\": \"sales_products\", \"ref_column\": \"product_id\"}", "threshold_pct": 99.5, "severity": "Critical", "description": "Product exists in product master"}, {"rule_id": "ORD-006", "dataset_id": "sales_orders", "column_name": "quantity", "dimension": "Validity", "check_type": "range", "params_json": "{\"min\": 1, \"max\": 1000}", "threshold_pct": 99.0, "severity": "Warning", "description": "Quantity between 1 and 1000"}, {"rule_id": "ORD-007", "dataset_id": "sales_orders", "column_name": "net_amount", "dimension": "Validity", "check_type": "range", "params_json": "{\"min\": 0.01}", "threshold_pct": 99.0, "severity": "Warning", "description": "Net amount is positive"}, {"rule_id": "ORD-008", "dataset_id": "sales_orders", "column_name": null, "dimension": "Consistency", "check_type": "cross_column", "params_json": "{\"expression\": \"ship_date IS NULL OR ship_date >= order_date\"}", "threshold_pct": 99.0, "severity": "Warning", "description": "Ship date on/after order date"}, {"rule_id": "ORD-009", "dataset_id": "sales_orders", "column_name": "status", "dimension": "Validity", "check_type": "allowed_values", "params_json": "{\"values\": [\"Placed\", \"Shipped\", \"Delivered\", \"Cancelled\", \"Returned\"]}", "threshold_pct": 99.0, "severity": "Warning", "description": "Status from allowed list"}, {"rule_id": "ORD-010", "dataset_id": "sales_orders", "column_name": null, "dimension": "Business rule", "check_type": "custom_sql", "params_json": "{\"expression\": \"order_date <= current_date()\"}", "threshold_pct": 100.0, "severity": "Warning", "description": "No future-dated orders"}, {"rule_id": "ORD-011", "dataset_id": "sales_orders", "column_name": null, "dimension": "Business rule", "check_type": "custom_sql", "params_json": "{\"expression\": \"discount_pct <= 30\"}", "threshold_pct": 99.0, "severity": "Warning", "description": "Discount within 30% policy"}, {"rule_id": "ORD-012", "dataset_id": "sales_orders", "column_name": null, "dimension": "Uniqueness", "check_type": "duplicate_rows", "params_json": "{}", "threshold_pct": 99.5, "severity": "Info", "description": "No exact duplicate rows"}, {"rule_id": "ORD-013", "dataset_id": "sales_orders", "column_name": "load_ts", "dimension": "Timeliness", "check_type": "freshness", "params_json": "{\"sla_hours\": 24}", "threshold_pct": 100.0, "severity": "Critical", "description": "Loaded within 24 hours"}, {"rule_id": "ORD-014", "dataset_id": "sales_orders", "column_name": null, "dimension": "Volume", "check_type": "volume_change", "params_json": "{\"max_change_pct\": 20, \"lookback_runs\": 7}", "threshold_pct": 100.0, "severity": "Warning", "description": "Row count within \u00b120% of recent runs"}, {"rule_id": "ORD-015", "dataset_id": "sales_orders", "column_name": null, "dimension": "Schema", "check_type": "schema_drift", "params_json": "{\"expected_columns\": [\"order_id\", \"order_date\", \"ship_date\", \"customer_id\", \"product_id\", \"quantity\", \"unit_price\", \"discount_pct\", \"net_amount\", \"status\", \"load_ts\"]}", "threshold_pct": 100.0, "severity": "Critical", "description": "Expected columns present, none extra"}, {"rule_id": "ORD-016", "dataset_id": "sales_orders", "column_name": "order_date", "dimension": "Completeness", "check_type": "not_null", "params_json": "{}", "threshold_pct": 100.0, "severity": "Critical", "description": "Order date is mandatory"}, {"rule_id": "CUS-001", "dataset_id": "sales_customers", "column_name": "customer_id", "dimension": "Completeness", "check_type": "not_null", "params_json": "{}", "threshold_pct": 100.0, "severity": "Critical", "description": "Customer ID is mandatory"}, {"rule_id": "CUS-002", "dataset_id": "sales_customers", "column_name": "customer_id", "dimension": "Uniqueness", "check_type": "unique", "params_json": "{}", "threshold_pct": 100.0, "severity": "Critical", "description": "Customer ID is unique"}, {"rule_id": "CUS-003", "dataset_id": "sales_customers", "column_name": "email", "dimension": "Completeness", "check_type": "not_null", "params_json": "{}", "threshold_pct": 98.0, "severity": "Warning", "description": "Email is captured"}, {"rule_id": "CUS-004", "dataset_id": "sales_customers", "column_name": "email", "dimension": "Validity", "check_type": "regex", "params_json": "{\"pattern\": \"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\\\.[A-Za-z]{2,}$\"}", "threshold_pct": 98.0, "severity": "Warning", "description": "Email has a valid format"}, {"rule_id": "CUS-005", "dataset_id": "sales_customers", "column_name": "phone", "dimension": "Validity", "check_type": "regex", "params_json": "{\"pattern\": \"^[6-9][0-9]{9}$\"}", "threshold_pct": 98.0, "severity": "Warning", "description": "Indian 10-digit mobile number"}, {"rule_id": "CUS-006", "dataset_id": "sales_customers", "column_name": "gstin", "dimension": "Validity", "check_type": "regex", "params_json": "{\"pattern\": \"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$\"}", "threshold_pct": 99.0, "severity": "Warning", "description": "GSTIN format (when present)"}, {"rule_id": "CUS-007", "dataset_id": "sales_customers", "column_name": "state_code", "dimension": "Validity", "check_type": "allowed_values", "params_json": "{\"values\": [\"WB\", \"MH\", \"KA\", \"TN\", \"DL\", \"GJ\", \"TS\", \"UP\"]}", "threshold_pct": 100.0, "severity": "Warning", "description": "State code from master list"}, {"rule_id": "CUS-008", "dataset_id": "sales_customers", "column_name": "load_ts", "dimension": "Timeliness", "check_type": "freshness", "params_json": "{\"sla_hours\": 24}", "threshold_pct": 100.0, "severity": "Critical", "description": "Loaded within 24 hours"}, {"rule_id": "CUS-009", "dataset_id": "sales_customers", "column_name": null, "dimension": "Volume", "check_type": "row_count_min", "params_json": "{\"min\": 100}", "threshold_pct": 100.0, "severity": "Critical", "description": "At least 100 customers"}, {"rule_id": "PRD-001", "dataset_id": "sales_products", "column_name": "product_id", "dimension": "Uniqueness", "check_type": "unique", "params_json": "{}", "threshold_pct": 100.0, "severity": "Critical", "description": "Product ID is unique"}, {"rule_id": "PRD-002", "dataset_id": "sales_products", "column_name": "unit_price", "dimension": "Completeness", "check_type": "not_null", "params_json": "{}", "threshold_pct": 100.0, "severity": "Critical", "description": "Price is mandatory"}, {"rule_id": "PRD-003", "dataset_id": "sales_products", "column_name": "unit_price", "dimension": "Validity", "check_type": "range", "params_json": "{\"min\": 1, \"max\": 500000}", "threshold_pct": 100.0, "severity": "Warning", "description": "Price between 1 and 5 lakh"}, {"rule_id": "PRD-004", "dataset_id": "sales_products", "column_name": "category", "dimension": "Validity", "check_type": "allowed_values", "params_json": "{\"values\": [\"Laptops\", \"Monitors\", \"Accessories\", \"Networking\", \"Software\"]}", "threshold_pct": 100.0, "severity": "Warning", "description": "Category from master list"}, {"rule_id": "PRD-005", "dataset_id": "sales_products", "column_name": "load_ts", "dimension": "Timeliness", "check_type": "freshness", "params_json": "{\"sla_hours\": 24}", "threshold_pct": 100.0, "severity": "Critical", "description": "Loaded within 24 hours"}, {"rule_id": "ORD-001", "dataset_id": "sales_orders", "column_name": "order_id", "dimension": "Completeness", "check_type": "not_null", "params_json": "{}", "threshold_pct": 100.0, "severity": "Critical", "description": "Order ID is mandatory"}], "quarantine": [{"rule_id": "CUS-002", "dataset_id": "sales_customers", "severity": "Critical", "record_key": "C00103", "record_json": "{\"customer_id\":\"C00103\",\"customer_name\":\"Tanvi Iyer\",\"email\":\"tanvi.iyer103@example.in\",\"phone\":\"7323246338\",\"state_code\":\"UP\",\"segment\":\"Retail\",\"created_date\":\"2025-06-30\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Customer ID is unique"}, {"rule_id": "CUS-002", "dataset_id": "sales_customers", "severity": "Critical", "record_key": "C00103", "record_json": "{\"customer_id\":\"C00103\",\"customer_name\":\"Tanvi Iyer (dup)\",\"email\":\"tanvi.iyer103@example.in\",\"phone\":\"7323246338\",\"state_code\":\"UP\",\"segment\":\"Retail\",\"created_date\":\"2025-06-30\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Customer ID is unique"}, {"rule_id": "CUS-002", "dataset_id": "sales_customers", "severity": "Critical", "record_key": "C00159", "record_json": "{\"customer_id\":\"C00159\",\"customer_name\":\"Priya Bose\",\"email\":\"priya.bose159@example.in\",\"phone\":\"0021660\",\"gstin\":\"09TXXAV3246D1Z7\",\"state_code\":\"UP\",\"segment\":\"Enterprise\",\"created_date\":\"2026-06-05\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Customer ID is unique"}, {"rule_id": "CUS-002", "dataset_id": "sales_customers", "severity": "Critical", "record_key": "C00159", "record_json": "{\"customer_id\":\"C00159\",\"customer_name\":\"Priya Bose (dup)\",\"email\":\"priya.bose159@example.in\",\"phone\":\"0021660\",\"gstin\":\"09TXXAV3246D1Z7\",\"state_code\":\"UP\",\"segment\":\"Enterprise\",\"created_date\":\"2026-06-05\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Customer ID is unique"}, {"rule_id": "CUS-002", "dataset_id": "sales_customers", "severity": "Critical", "record_key": "C00172", "record_json": "{\"customer_id\":\"C00172\",\"customer_name\":\"Amit Chatterjee\",\"email\":\"amit.chatterjee172@example.in\",\"phone\":\"8401028370\",\"gstin\":\"09TBWRE3468C1ZB\",\"state_code\":\"UP\",\"segment\":\"SMB\",\"created_date\":\"2024-07-08\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Customer ID is unique"}, {"rule_id": "CUS-002", "dataset_id": "sales_customers", "severity": "Critical", "record_key": "C00172", "record_json": "{\"customer_id\":\"C00172\",\"customer_name\":\"Amit Chatterjee (dup)\",\"email\":\"amit.chatterjee172@example.in\",\"phone\":\"8401028370\",\"gstin\":\"09TBWRE3468C1ZB\",\"state_code\":\"UP\",\"segment\":\"SMB\",\"created_date\":\"2024-07-08\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Customer ID is unique"}, {"rule_id": "CUS-003", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00084", "record_json": "{\"customer_id\":\"C00084\",\"customer_name\":\"Rohan Verma\",\"phone\":\"7785181933\",\"state_code\":\"WB\",\"segment\":\"Retail\",\"created_date\":\"2025-01-27\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Email is captured"}, {"rule_id": "CUS-003", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00093", "record_json": "{\"customer_id\":\"C00093\",\"customer_name\":\"Priya Rao\",\"phone\":\"9611322279\",\"state_code\":\"GJ\",\"segment\":\"Retail\",\"created_date\":\"2025-12-15\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Email is captured"}, {"rule_id": "CUS-003", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00182", "record_json": "{\"customer_id\":\"C00182\",\"customer_name\":\"Sneha Pillai\",\"phone\":\"8840130027\",\"gstin\":\"36ZRDBU2534T1ZH\",\"state_code\":\"TS\",\"segment\":\"Enterprise\",\"created_date\":\"2026-03-05\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Email is captured"}, {"rule_id": "CUS-003", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00189", "record_json": "{\"customer_id\":\"C00189\",\"customer_name\":\"Sneha Chatterjee\",\"phone\":\"9443310707\",\"gstin\":\"07BWJNH6629M1ZC\",\"state_code\":\"DL\",\"segment\":\"SMB\",\"created_date\":\"2024-07-01\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Email is captured"}, {"rule_id": "CUS-003", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00206", "record_json": "{\"customer_id\":\"C00206\",\"customer_name\":\"Sneha Sharma\",\"phone\":\"9555315257\",\"state_code\":\"DL\",\"segment\":\"Retail\",\"created_date\":\"2026-02-06\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Email is captured"}, {"rule_id": "CUS-003", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00233", "record_json": "{\"customer_id\":\"C00233\",\"customer_name\":\"Pooja Mukherjee\",\"phone\":\"9231050305\",\"state_code\":\"MH\",\"segment\":\"Retail\",\"created_date\":\"2024-08-19\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Email is captured"}, {"rule_id": "CUS-004", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00002", "record_json": "{\"customer_id\":\"C00002\",\"customer_name\":\"Ananya Nair\",\"email\":\"ananya.nair2_at_example.in\",\"phone\":\"6008687593\",\"gstin\":\"33OVQWP7022C1Z7\",\"state_code\":\"TN\",\"segment\":\"SMB\",\"created_date\":\"2026-07-09\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Email has a valid format"}, {"rule_id": "CUS-004", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00005", "record_json": "{\"customer_id\":\"C00005\",\"customer_name\":\"Aditya Patel\",\"email\":\"aditya.patel5_at_example.in\",\"phone\":\"9598076526\",\"gstin\":\"36CLLYW2519U1Z9\",\"state_code\":\"TS\",\"segment\":\"Enterprise\",\"created_date\":\"2024-06-11\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Email has a valid format"}, {"rule_id": "CUS-004", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00013", "record_json": "{\"customer_id\":\"C00013\",\"customer_name\":\"Diya Rao\",\"email\":\"diya.rao13_at_example.in\",\"phone\":\"7295570558\",\"state_code\":\"UP\",\"segment\":\"Retail\",\"created_date\":\"2026-05-12\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Email has a valid format"}, {"rule_id": "CUS-004", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00021", "record_json": "{\"customer_id\":\"C00021\",\"customer_name\":\"Arjun Banerjee\",\"email\":\"arjun.banerjee21_at_example.in\",\"phone\":\"9696350245\",\"gstin\":\"36RMLFM9710Q1ZA\",\"state_code\":\"TS\",\"segment\":\"Enterprise\",\"created_date\":\"2026-07-17\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Email has a valid format"}, {"rule_id": "CUS-004", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00061", "record_json": "{\"customer_id\":\"C00061\",\"customer_name\":\"Aadhya Nair\",\"email\":\"aadhya.nair61_at_example.in\",\"phone\":\"9432053408\",\"state_code\":\"UP\",\"segment\":\"Retail\",\"created_date\":\"2026-08-03\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Email has a valid format"}, {"rule_id": "CUS-004", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00063", "record_json": "{\"customer_id\":\"C00063\",\"customer_name\":\"Riya Mehta\",\"email\":\"riya.mehta63_at_example.in\",\"phone\":\"8006276983\",\"gstin\":\"19PDJZS3593M1ZA\",\"state_code\":\"WB\",\"segment\":\"Enterprise\",\"created_date\":\"2024-07-10\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Email has a valid format"}, {"rule_id": "CUS-005", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00029", "record_json": "{\"customer_id\":\"C00029\",\"customer_name\":\"Sai Ghosh\",\"email\":\"sai.ghosh29@example.in\",\"phone\":\"0959391\",\"gstin\":\"27SHRUU5056C1ZG\",\"state_code\":\"MH\",\"segment\":\"Enterprise\",\"created_date\":\"2024-12-26\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Indian 10-digit mobile number"}, {"rule_id": "CUS-005", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00072", "record_json": "{\"customer_id\":\"C00072\",\"customer_name\":\"Amit Banerjee\",\"email\":\"amit.banerjee72@example.in\",\"phone\":\"0831387\",\"gstin\":\"07MMYNU7068R1Z9\",\"state_code\":\"DL\",\"segment\":\"SMB\",\"created_date\":\"2025-11-26\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Indian 10-digit mobile number"}, {"rule_id": "CUS-005", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00100", "record_json": "{\"customer_id\":\"C00100\",\"customer_name\":\"Vivaan Nair\",\"email\":\"vivaan.nair100@example.in\",\"phone\":\"0578289\",\"state_code\":\"DL\",\"segment\":\"Retail\",\"created_date\":\"2025-03-29\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Indian 10-digit mobile number"}, {"rule_id": "CUS-005", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00159", "record_json": "{\"customer_id\":\"C00159\",\"customer_name\":\"Priya Bose\",\"email\":\"priya.bose159@example.in\",\"phone\":\"0021660\",\"gstin\":\"09TXXAV3246D1Z7\",\"state_code\":\"UP\",\"segment\":\"Enterprise\",\"created_date\":\"2026-06-05\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Indian 10-digit mobile number"}, {"rule_id": "CUS-005", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00159", "record_json": "{\"customer_id\":\"C00159\",\"customer_name\":\"Priya Bose (dup)\",\"email\":\"priya.bose159@example.in\",\"phone\":\"0021660\",\"gstin\":\"09TXXAV3246D1Z7\",\"state_code\":\"UP\",\"segment\":\"Enterprise\",\"created_date\":\"2026-06-05\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Indian 10-digit mobile number"}, {"rule_id": "CUS-005", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00177", "record_json": "{\"customer_id\":\"C00177\",\"customer_name\":\"Vivaan Kumar\",\"email\":\"vivaan.kumar177@example.in\",\"phone\":\"0856438\",\"state_code\":\"WB\",\"segment\":\"Retail\",\"created_date\":\"2024-08-26\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "Indian 10-digit mobile number"}, {"rule_id": "CUS-006", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00128", "record_json": "{\"customer_id\":\"C00128\",\"customer_name\":\"Reyansh Joshi\",\"email\":\"reyansh.joshi128@example.in\",\"phone\":\"8355436007\",\"gstin\":\"07LDWLA9261U\",\"state_code\":\"DL\",\"segment\":\"SMB\",\"created_date\":\"2026-05-11\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "GSTIN format (when present)"}, {"rule_id": "CUS-006", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00156", "record_json": "{\"customer_id\":\"C00156\",\"customer_name\":\"Priya Shah\",\"email\":\"priya.shah156@example.in\",\"phone\":\"6242207603\",\"gstin\":\"29OZPOV8458P\",\"state_code\":\"KA\",\"segment\":\"SMB\",\"created_date\":\"2026-02-21\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "GSTIN format (when present)"}, {"rule_id": "CUS-006", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00302", "record_json": "{\"customer_id\":\"C00302\",\"customer_name\":\"Arjun Agarwal\",\"email\":\"arjun.agarwal302@example.in\",\"phone\":\"8387650875\",\"gstin\":\"07SZETA7998P\",\"state_code\":\"DL\",\"segment\":\"Enterprise\",\"created_date\":\"2024-11-05\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "GSTIN format (when present)"}, {"rule_id": "CUS-006", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00344", "record_json": "{\"customer_id\":\"C00344\",\"customer_name\":\"Ishaan Nair\",\"email\":\"ishaan.nair344@example.in\",\"phone\":\"6041206457\",\"gstin\":\"36WPQZR9741Q\",\"state_code\":\"TS\",\"segment\":\"SMB\",\"created_date\":\"2025-06-11\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "GSTIN format (when present)"}, {"rule_id": "CUS-006", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00348", "record_json": "{\"customer_id\":\"C00348\",\"customer_name\":\"Rahul Verma\",\"email\":\"rahul.verma348_at_example.in\",\"phone\":\"8687577515\",\"gstin\":\"09FQOBO1481R\",\"state_code\":\"UP\",\"segment\":\"Enterprise\",\"created_date\":\"2026-10-01\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "GSTIN format (when present)"}, {"rule_id": "CUS-006", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00401", "record_json": "{\"customer_id\":\"C00401\",\"customer_name\":\"Aadhya Patel\",\"email\":\"aadhya.patel401@example.in\",\"phone\":\"9821007971\",\"gstin\":\"36JWYOA0589K\",\"state_code\":\"TS\",\"segment\":\"Enterprise\",\"created_date\":\"2024-07-26\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "GSTIN format (when present)"}, {"rule_id": "CUS-007", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00032", "record_json": "{\"customer_id\":\"C00032\",\"customer_name\":\"Krishna Patel\",\"email\":\"krishna.patel32@example.in\",\"phone\":\"8454737221\",\"gstin\":\"33FDNTE2479Q1Z9\",\"state_code\":\"XX\",\"segment\":\"SMB\",\"created_date\":\"2026-07-10\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "State code from master list"}, {"rule_id": "CUS-007", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00040", "record_json": "{\"customer_id\":\"C00040\",\"customer_name\":\"Pooja Chatterjee\",\"email\":\"pooja.chatterjee40@example.in\",\"phone\":\"6509941847\",\"gstin\":\"29NHVZG5395E1Z2\",\"state_code\":\"Bengal\",\"segment\":\"SMB\",\"created_date\":\"2026-01-11\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "State code from master list"}, {"rule_id": "CUS-007", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00124", "record_json": "{\"customer_id\":\"C00124\",\"customer_name\":\"Neha Joshi\",\"email\":\"neha.joshi124@example.in\",\"phone\":\"9400722514\",\"gstin\":\"36TTOCC7838B1ZE\",\"state_code\":\"XX\",\"segment\":\"Enterprise\",\"created_date\":\"2025-04-09\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "State code from master list"}, {"rule_id": "CUS-007", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00299", "record_json": "{\"customer_id\":\"C00299\",\"customer_name\":\"Rahul Mukherjee\",\"email\":\"rahul.mukherjee299@example.in\",\"phone\":\"6127491258\",\"state_code\":\"kar\",\"segment\":\"Retail\",\"created_date\":\"2024-07-28\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "State code from master list"}, {"rule_id": "CUS-007", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00320", "record_json": "{\"customer_id\":\"C00320\",\"customer_name\":\"Vikram Reddy\",\"email\":\"vikram.reddy320@example.in\",\"phone\":\"9619150579\",\"gstin\":\"19VMFFY8273N1Z6\",\"state_code\":\"kar\",\"segment\":\"SMB\",\"created_date\":\"2025-02-13\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "State code from master list"}, {"rule_id": "CUS-007", "dataset_id": "sales_customers", "severity": "Warning", "record_key": "C00551", "record_json": "{\"customer_id\":\"C00551\",\"customer_name\":\"Aarav Kumar\",\"email\":\"aarav.kumar551@example.in\",\"phone\":\"7605441026\",\"gstin\":\"24NCOKA6166L\",\"state_code\":\"kar\",\"segment\":\"SMB\",\"created_date\":\"2024-09-20\",\"load_ts\":\"2026-11-19T19:26:11.000+05:30\"}", "failure_reason": "State code from master list"}, {"rule_id": "ORD-002", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO100676", "record_json": "{\"order_id\":\"SO100676\",\"order_date\":\"2026-08-22\",\"ship_date\":\"2026-08-28\",\"customer_id\":\"C00018\",\"product_id\":\"P0042\",\"quantity\":5,\"unit_price\":28766.36,\"discount_pct\":5.0,\"net_amount\":136640.21,\"status\":\"Shipped\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Order ID is unique"}, {"rule_id": "ORD-002", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO100676", "record_json": "{\"order_id\":\"SO100676\",\"order_date\":\"2026-08-22\",\"ship_date\":\"2026-08-28\",\"customer_id\":\"C00018\",\"product_id\":\"P0042\",\"quantity\":5,\"unit_price\":28766.36,\"discount_pct\":5.0,\"net_amount\":136640.21,\"status\":\"Shipped\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Order ID is unique"}, {"rule_id": "ORD-002", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO101151", "record_json": "{\"order_id\":\"SO101151\",\"order_date\":\"2026-10-11\",\"customer_id\":\"C00382\",\"product_id\":\"P0014\",\"quantity\":2,\"unit_price\":5925.99,\"discount_pct\":0.0,\"net_amount\":11851.98,\"status\":\"Placed\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Order ID is unique"}, {"rule_id": "ORD-002", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO101151", "record_json": "{\"order_id\":\"SO101151\",\"order_date\":\"2026-10-11\",\"customer_id\":\"C00382\",\"product_id\":\"P0014\",\"quantity\":2,\"unit_price\":5925.99,\"discount_pct\":0.0,\"net_amount\":11851.98,\"status\":\"Placed\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Order ID is unique"}, {"rule_id": "ORD-002", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO101333", "record_json": "{\"order_id\":\"SO101333\",\"order_date\":\"2026-11-08\",\"ship_date\":\"2026-11-12\",\"customer_id\":\"C00400\",\"product_id\":\"P0040\",\"quantity\":1,\"unit_price\":3382.38,\"discount_pct\":15.0,\"net_amount\":2875.02,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Order ID is unique"}, {"rule_id": "ORD-002", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO101333", "record_json": "{\"order_id\":\"SO101333\",\"order_date\":\"2026-11-08\",\"ship_date\":\"2026-11-12\",\"customer_id\":\"C00400\",\"product_id\":\"P0040\",\"quantity\":1,\"unit_price\":3382.38,\"discount_pct\":15.0,\"net_amount\":2875.02,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Order ID is unique"}, {"rule_id": "ORD-003", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO100264", "record_json": "{\"order_id\":\"SO100264\",\"order_date\":\"2026-10-10\",\"ship_date\":\"2026-10-12\",\"product_id\":\"P0034\",\"quantity\":5,\"unit_price\":12025.76,\"discount_pct\":0.0,\"net_amount\":60128.8,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Customer on every order"}, {"rule_id": "ORD-003", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO100293", "record_json": "{\"order_id\":\"SO100293\",\"order_date\":\"2026-08-26\",\"ship_date\":\"2026-08-29\",\"product_id\":\"P0060\",\"quantity\":5,\"unit_price\":19570.86,\"discount_pct\":0.0,\"net_amount\":97854.3,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Customer on every order"}, {"rule_id": "ORD-003", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO100987", "record_json": "{\"order_id\":\"SO100987\",\"order_date\":\"2026-09-06\",\"ship_date\":\"2026-09-11\",\"product_id\":\"P0025\",\"quantity\":1,\"unit_price\":40483.73,\"discount_pct\":10.0,\"net_amount\":36435.36,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Customer on every order"}, {"rule_id": "ORD-003", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO101033", "record_json": "{\"order_id\":\"SO101033\",\"order_date\":\"2026-10-23\",\"ship_date\":\"2026-10-24\",\"product_id\":\"P0020\",\"quantity\":4,\"unit_price\":54760.75,\"discount_pct\":15.0,\"net_amount\":186186.55,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Customer on every order"}, {"rule_id": "ORD-003", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO101148", "record_json": "{\"order_id\":\"SO101148\",\"order_date\":\"2026-05-31\",\"ship_date\":\"2026-06-01\",\"product_id\":\"P0045\",\"quantity\":2,\"unit_price\":59552.67,\"discount_pct\":0.0,\"net_amount\":119105.34,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Customer on every order"}, {"rule_id": "ORD-003", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO101483", "record_json": "{\"order_id\":\"SO101483\",\"order_date\":\"2026-09-14\",\"ship_date\":\"2026-09-11\",\"product_id\":\"P0026\",\"quantity\":5,\"unit_price\":71863.6,\"discount_pct\":15.0,\"net_amount\":305420.3,\"status\":\"Shipped\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Customer on every order"}, {"rule_id": "ORD-004", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO100471", "record_json": "{\"order_id\":\"SO100471\",\"order_date\":\"2026-09-22\",\"ship_date\":\"2026-09-25\",\"customer_id\":\"C97262\",\"product_id\":\"P0002\",\"quantity\":2,\"unit_price\":42039.97,\"discount_pct\":10.0,\"net_amount\":75671.95,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Customer exists in customer master"}, {"rule_id": "ORD-004", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO100504", "record_json": "{\"order_id\":\"SO100504\",\"order_date\":\"2026-09-12\",\"ship_date\":\"2026-09-13\",\"customer_id\":\"C98757\",\"product_id\":\"P0057\",\"quantity\":1,\"unit_price\":35352.51,\"discount_pct\":0.0,\"net_amount\":35352.51,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Customer exists in customer master"}, {"rule_id": "ORD-004", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO100547", "record_json": "{\"order_id\":\"SO100547\",\"order_date\":\"2026-06-17\",\"ship_date\":\"2026-06-21\",\"customer_id\":\"C95863\",\"product_id\":\"P0006\",\"quantity\":1,\"unit_price\":79717.27,\"discount_pct\":0.0,\"net_amount\":79717.27,\"status\":\"Shipped\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Customer exists in customer master"}, {"rule_id": "ORD-004", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO100583", "record_json": "{\"order_id\":\"SO100583\",\"order_date\":\"2026-05-28\",\"ship_date\":\"2026-06-01\",\"customer_id\":\"C95603\",\"product_id\":\"P0024\",\"quantity\":2,\"unit_price\":13716.33,\"discount_pct\":15.0,\"net_amount\":23317.76,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Customer exists in customer master"}, {"rule_id": "ORD-004", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO100645", "record_json": "{\"order_id\":\"SO100645\",\"order_date\":\"2026-09-13\",\"ship_date\":\"2026-09-18\",\"customer_id\":\"C95882\",\"product_id\":\"P0025\",\"quantity\":4,\"unit_price\":40483.73,\"discount_pct\":10.0,\"net_amount\":145741.43,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Customer exists in customer master"}, {"rule_id": "ORD-004", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO100669", "record_json": "{\"order_id\":\"SO100669\",\"order_date\":\"2026-09-04\",\"ship_date\":\"2026-09-08\",\"customer_id\":\"C98965\",\"product_id\":\"P0003\",\"quantity\":4,\"unit_price\":5645.56,\"discount_pct\":0.0,\"net_amount\":22582.24,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Customer exists in customer master"}, {"rule_id": "ORD-005", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO100898", "record_json": "{\"order_id\":\"SO100898\",\"order_date\":\"2026-10-04\",\"ship_date\":\"2026-10-05\",\"customer_id\":\"C00449\",\"product_id\":\"P9999\",\"quantity\":2,\"unit_price\":36521.18,\"discount_pct\":0.0,\"net_amount\":73042.36,\"status\":\"Returned\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Product exists in product master"}, {"rule_id": "ORD-005", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO103956", "record_json": "{\"order_id\":\"SO103956\",\"order_date\":\"2026-11-06\",\"ship_date\":\"2026-11-12\",\"customer_id\":\"C00506\",\"product_id\":\"P9999\",\"quantity\":5,\"unit_price\":42039.97,\"discount_pct\":5.0,\"net_amount\":199689.86,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Product exists in product master"}, {"rule_id": "ORD-005", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO104560", "record_json": "{\"order_id\":\"SO104560\",\"order_date\":\"2026-06-01\",\"customer_id\":\"C00246\",\"product_id\":\"P9999\",\"quantity\":5,\"unit_price\":3436.14,\"discount_pct\":0.0,\"net_amount\":17180.7,\"status\":\"Placed\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Product exists in product master"}, {"rule_id": "ORD-005", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO105323", "record_json": "{\"order_id\":\"SO105323\",\"order_date\":\"2026-06-29\",\"ship_date\":\"2026-07-04\",\"customer_id\":\"C00510\",\"product_id\":\"P9999\",\"quantity\":2,\"unit_price\":4414.69,\"discount_pct\":15.0,\"net_amount\":7504.97,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Product exists in product master"}, {"rule_id": "ORD-005", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO106154", "record_json": "{\"order_id\":\"SO106154\",\"order_date\":\"2026-08-07\",\"ship_date\":\"2026-08-12\",\"customer_id\":\"C00594\",\"product_id\":\"P9999\",\"quantity\":1,\"unit_price\":4283.74,\"discount_pct\":0.0,\"net_amount\":4283.74,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Product exists in product master"}, {"rule_id": "ORD-005", "dataset_id": "sales_orders", "severity": "Critical", "record_key": "SO107251", "record_json": "{\"order_id\":\"SO107251\",\"order_date\":\"2026-07-05\",\"ship_date\":\"2026-07-09\",\"customer_id\":\"C00042\",\"product_id\":\"P9999\",\"quantity\":3,\"unit_price\":22656.49,\"discount_pct\":0.0,\"net_amount\":67969.47,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Product exists in product master"}, {"rule_id": "ORD-006", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO100185", "record_json": "{\"order_id\":\"SO100185\",\"order_date\":\"2026-11-16\",\"ship_date\":\"2026-11-21\",\"customer_id\":\"C00456\",\"product_id\":\"P0007\",\"quantity\":0,\"unit_price\":24573.62,\"discount_pct\":10.0,\"net_amount\":22116.26,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Quantity between 1 and 1000"}, {"rule_id": "ORD-006", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101096", "record_json": "{\"order_id\":\"SO101096\",\"order_date\":\"2026-06-30\",\"ship_date\":\"2026-07-06\",\"customer_id\":\"C00145\",\"product_id\":\"P0003\",\"quantity\":0,\"unit_price\":5645.56,\"discount_pct\":15.0,\"net_amount\":14396.18,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Quantity between 1 and 1000"}, {"rule_id": "ORD-006", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO102050", "record_json": "{\"order_id\":\"SO102050\",\"order_date\":\"2026-09-03\",\"ship_date\":\"2026-09-05\",\"customer_id\":\"C00557\",\"product_id\":\"P0048\",\"quantity\":0,\"unit_price\":4283.74,\"discount_pct\":10.0,\"net_amount\":19276.83,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Quantity between 1 and 1000"}, {"rule_id": "ORD-006", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO103610", "record_json": "{\"order_id\":\"SO103610\",\"order_date\":\"2026-09-28\",\"customer_id\":\"C00338\",\"product_id\":\"P0021\",\"quantity\":0,\"unit_price\":116378.31,\"discount_pct\":0.0,\"net_amount\":116378.31,\"status\":\"Placed\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Quantity between 1 and 1000"}, {"rule_id": "ORD-006", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO104358", "record_json": "{\"order_id\":\"SO104358\",\"order_date\":\"2026-07-24\",\"customer_id\":\"C00576\",\"product_id\":\"P0044\",\"quantity\":0,\"unit_price\":8688.59,\"discount_pct\":0.0,\"net_amount\":34754.36,\"status\":\"Placed\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Quantity between 1 and 1000"}, {"rule_id": "ORD-006", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO105976", "record_json": "{\"order_id\":\"SO105976\",\"order_date\":\"2026-11-01\",\"ship_date\":\"2026-11-03\",\"customer_id\":\"C00213\",\"product_id\":\"P0044\",\"quantity\":0,\"unit_price\":8688.59,\"discount_pct\":0.0,\"net_amount\":26065.77,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Quantity between 1 and 1000"}, {"rule_id": "ORD-007", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO100069", "record_json": "{\"order_id\":\"SO100069\",\"order_date\":\"2026-10-04\",\"ship_date\":\"2026-10-06\",\"customer_id\":\"C00090\",\"product_id\":\"P0005\",\"quantity\":5,\"unit_price\":33782.87,\"discount_pct\":0.0,\"net_amount\":-168914.35,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Net amount is positive"}, {"rule_id": "ORD-007", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO100723", "record_json": "{\"order_id\":\"SO100723\",\"order_date\":\"2026-10-09\",\"ship_date\":\"2026-10-15\",\"customer_id\":\"C00266\",\"product_id\":\"P0057\",\"quantity\":1,\"unit_price\":35352.51,\"discount_pct\":15.0,\"net_amount\":-30049.63,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Net amount is positive"}, {"rule_id": "ORD-007", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO100907", "record_json": "{\"order_id\":\"SO100907\",\"order_date\":\"2026-05-26\",\"ship_date\":\"2026-05-27\",\"customer_id\":\"C00357\",\"product_id\":\"P0016\",\"quantity\":1,\"unit_price\":76206.96,\"discount_pct\":0.0,\"net_amount\":-76206.96,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Net amount is positive"}, {"rule_id": "ORD-007", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101065", "record_json": "{\"order_id\":\"SO101065\",\"order_date\":\"2026-06-26\",\"ship_date\":\"2026-06-28\",\"customer_id\":\"C00051\",\"product_id\":\"P0010\",\"quantity\":3,\"unit_price\":21623.95,\"discount_pct\":0.0,\"net_amount\":-64871.85,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Net amount is positive"}, {"rule_id": "ORD-007", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101553", "record_json": "{\"order_id\":\"SO101553\",\"order_date\":\"2026-08-21\",\"customer_id\":\"C00188\",\"product_id\":\"P0059\",\"quantity\":1,\"unit_price\":2609.38,\"discount_pct\":10.0,\"net_amount\":-2348.44,\"status\":\"Placed\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Net amount is positive"}, {"rule_id": "ORD-007", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101572", "record_json": "{\"order_id\":\"SO101572\",\"order_date\":\"2026-08-21\",\"ship_date\":\"2026-08-24\",\"customer_id\":\"C00202\",\"product_id\":\"P0028\",\"quantity\":1,\"unit_price\":3577.99,\"discount_pct\":15.0,\"net_amount\":-3041.29,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Net amount is positive"}, {"rule_id": "ORD-008", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO100050", "record_json": "{\"order_id\":\"SO100050\",\"order_date\":\"2026-06-13\",\"ship_date\":\"2026-06-09\",\"customer_id\":\"C00481\",\"product_id\":\"P0038\",\"quantity\":5,\"unit_price\":2780.29,\"discount_pct\":15.0,\"net_amount\":11816.23,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Ship date on/after order date"}, {"rule_id": "ORD-008", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO100501", "record_json": "{\"order_id\":\"SO100501\",\"order_date\":\"2026-09-24\",\"ship_date\":\"2026-09-22\",\"customer_id\":\"C00441\",\"product_id\":\"P0053\",\"quantity\":3,\"unit_price\":3648.58,\"discount_pct\":0.0,\"net_amount\":10945.74,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Ship date on/after order date"}, {"rule_id": "ORD-008", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO100503", "record_json": "{\"order_id\":\"SO100503\",\"order_date\":\"2026-06-28\",\"ship_date\":\"2026-06-27\",\"customer_id\":\"C00538\",\"product_id\":\"P0031\",\"quantity\":5,\"unit_price\":97833.83,\"discount_pct\":0.0,\"net_amount\":489169.15,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Ship date on/after order date"}, {"rule_id": "ORD-008", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO100875", "record_json": "{\"order_id\":\"SO100875\",\"order_date\":\"2026-07-18\",\"ship_date\":\"2026-07-15\",\"customer_id\":\"C00588\",\"product_id\":\"P0001\",\"quantity\":1,\"unit_price\":149694.32,\"discount_pct\":10.0,\"net_amount\":134724.89,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Ship date on/after order date"}, {"rule_id": "ORD-008", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101191", "record_json": "{\"order_id\":\"SO101191\",\"order_date\":\"2026-08-20\",\"ship_date\":\"2026-08-16\",\"customer_id\":\"C00459\",\"product_id\":\"P0043\",\"quantity\":2,\"unit_price\":3775.08,\"discount_pct\":0.0,\"net_amount\":7550.16,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Ship date on/after order date"}, {"rule_id": "ORD-008", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101215", "record_json": "{\"order_id\":\"SO101215\",\"order_date\":\"2026-09-04\",\"ship_date\":\"2026-09-01\",\"customer_id\":\"C00492\",\"product_id\":\"P0046\",\"quantity\":1,\"unit_price\":123635.19,\"discount_pct\":10.0,\"net_amount\":111271.67,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Ship date on/after order date"}, {"rule_id": "ORD-009", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO100122", "record_json": "{\"order_id\":\"SO100122\",\"order_date\":\"2026-09-07\",\"ship_date\":\"2026-09-12\",\"customer_id\":\"C00058\",\"product_id\":\"P0045\",\"quantity\":1,\"unit_price\":59552.67,\"discount_pct\":10.0,\"net_amount\":53597.4,\"status\":\"shipped\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Status from allowed list"}, {"rule_id": "ORD-009", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101576", "record_json": "{\"order_id\":\"SO101576\",\"order_date\":\"2026-08-01\",\"ship_date\":\"2026-08-05\",\"customer_id\":\"C00103\",\"product_id\":\"P0060\",\"quantity\":3,\"unit_price\":19570.86,\"discount_pct\":0.0,\"net_amount\":58712.58,\"status\":\"N/A\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Status from allowed list"}, {"rule_id": "ORD-009", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101638", "record_json": "{\"order_id\":\"SO101638\",\"order_date\":\"2026-08-10\",\"ship_date\":\"2026-08-15\",\"customer_id\":\"C00137\",\"product_id\":\"P0029\",\"quantity\":1,\"unit_price\":14000.25,\"discount_pct\":10.0,\"net_amount\":12600.23,\"status\":\"shipped\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Status from allowed list"}, {"rule_id": "ORD-009", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101709", "record_json": "{\"order_id\":\"SO101709\",\"order_date\":\"2026-09-28\",\"customer_id\":\"C00480\",\"product_id\":\"P0010\",\"quantity\":2,\"unit_price\":21623.95,\"discount_pct\":10.0,\"net_amount\":38923.11,\"status\":\"shipped\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Status from allowed list"}, {"rule_id": "ORD-009", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO102267", "record_json": "{\"order_id\":\"SO102267\",\"order_date\":\"2026-08-26\",\"ship_date\":\"2026-09-01\",\"customer_id\":\"C00146\",\"product_id\":\"P0043\",\"quantity\":1,\"unit_price\":3775.08,\"discount_pct\":0.0,\"net_amount\":3775.08,\"status\":\"N/A\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Status from allowed list"}, {"rule_id": "ORD-009", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO102419", "record_json": "{\"order_id\":\"SO102419\",\"order_date\":\"2026-06-23\",\"ship_date\":\"2026-06-24\",\"customer_id\":\"C00110\",\"product_id\":\"P0043\",\"quantity\":4,\"unit_price\":3775.08,\"discount_pct\":15.0,\"net_amount\":12835.27,\"status\":\"shipped\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Status from allowed list"}, {"rule_id": "ORD-010", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101727", "record_json": "{\"order_id\":\"SO101727\",\"order_date\":\"2026-12-27\",\"customer_id\":\"C00403\",\"product_id\":\"P0016\",\"quantity\":3,\"unit_price\":76206.96,\"discount_pct\":0.0,\"net_amount\":228620.88,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "No future-dated orders"}, {"rule_id": "ORD-010", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101953", "record_json": "{\"order_id\":\"SO101953\",\"order_date\":\"2026-12-02\",\"customer_id\":\"C00254\",\"product_id\":\"P0015\",\"quantity\":5,\"unit_price\":25448.51,\"discount_pct\":0.0,\"net_amount\":127242.55,\"status\":\"Shipped\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "No future-dated orders"}, {"rule_id": "ORD-010", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO102115", "record_json": "{\"order_id\":\"SO102115\",\"order_date\":\"2026-12-27\",\"customer_id\":\"C00023\",\"product_id\":\"P0014\",\"quantity\":3,\"unit_price\":5925.99,\"discount_pct\":15.0,\"net_amount\":15111.27,\"status\":\"Cancelled\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "No future-dated orders"}, {"rule_id": "ORD-010", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO102766", "record_json": "{\"order_id\":\"SO102766\",\"order_date\":\"2026-12-13\",\"customer_id\":\"C00255\",\"product_id\":\"P0046\",\"quantity\":2,\"unit_price\":123635.19,\"discount_pct\":15.0,\"net_amount\":210179.82,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "No future-dated orders"}, {"rule_id": "ORD-010", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO103738", "record_json": "{\"order_id\":\"SO103738\",\"order_date\":\"2026-12-04\",\"customer_id\":\"C00495\",\"product_id\":\"P0024\",\"quantity\":4,\"unit_price\":13716.33,\"discount_pct\":15.0,\"net_amount\":46635.52,\"status\":\"Returned\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "No future-dated orders"}, {"rule_id": "ORD-010", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO104633", "record_json": "{\"order_id\":\"SO104633\",\"order_date\":\"2026-12-26\",\"customer_id\":\"C00556\",\"product_id\":\"P0015\",\"quantity\":5,\"unit_price\":25448.51,\"discount_pct\":5.0,\"net_amount\":120880.42,\"status\":\"Shipped\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "No future-dated orders"}, {"rule_id": "ORD-011", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO100216", "record_json": "{\"order_id\":\"SO100216\",\"order_date\":\"2026-07-21\",\"ship_date\":\"2026-07-27\",\"customer_id\":\"C00546\",\"product_id\":\"P0010\",\"quantity\":4,\"unit_price\":21623.95,\"discount_pct\":40.0,\"net_amount\":86495.8,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Discount within 30% policy"}, {"rule_id": "ORD-011", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101322", "record_json": "{\"order_id\":\"SO101322\",\"order_date\":\"2026-11-15\",\"ship_date\":\"2026-11-21\",\"customer_id\":\"C00430\",\"product_id\":\"P0021\",\"quantity\":2,\"unit_price\":116378.31,\"discount_pct\":50.0,\"net_amount\":232756.62,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Discount within 30% policy"}, {"rule_id": "ORD-011", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101491", "record_json": "{\"order_id\":\"SO101491\",\"order_date\":\"2026-06-22\",\"ship_date\":\"2026-06-24\",\"customer_id\":\"C00185\",\"product_id\":\"P0016\",\"quantity\":2,\"unit_price\":76206.96,\"discount_pct\":35.0,\"net_amount\":152413.92,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Discount within 30% policy"}, {"rule_id": "ORD-011", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101510", "record_json": "{\"order_id\":\"SO101510\",\"order_date\":\"2026-08-05\",\"ship_date\":\"2026-08-06\",\"customer_id\":\"C00559\",\"product_id\":\"P0027\",\"quantity\":2,\"unit_price\":27511.49,\"discount_pct\":35.0,\"net_amount\":55022.98,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Discount within 30% policy"}, {"rule_id": "ORD-011", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO101812", "record_json": "{\"order_id\":\"SO101812\",\"order_date\":\"2026-08-19\",\"ship_date\":\"2026-08-22\",\"customer_id\":\"C00261\",\"product_id\":\"P0024\",\"quantity\":1,\"unit_price\":13716.33,\"discount_pct\":50.0,\"net_amount\":13716.33,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Discount within 30% policy"}, {"rule_id": "ORD-011", "dataset_id": "sales_orders", "severity": "Warning", "record_key": "SO102143", "record_json": "{\"order_id\":\"SO102143\",\"order_date\":\"2026-07-12\",\"customer_id\":\"C00013\",\"product_id\":\"P0026\",\"quantity\":1,\"unit_price\":71863.6,\"discount_pct\":50.0,\"net_amount\":64677.24,\"status\":\"Placed\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "Discount within 30% policy"}, {"rule_id": "ORD-012", "dataset_id": "sales_orders", "severity": "Info", "record_key": "SO100676", "record_json": "{\"order_id\":\"SO100676\",\"order_date\":\"2026-08-22\",\"ship_date\":\"2026-08-28\",\"customer_id\":\"C00018\",\"product_id\":\"P0042\",\"quantity\":5,\"unit_price\":28766.36,\"discount_pct\":5.0,\"net_amount\":136640.21,\"status\":\"Shipped\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "No exact duplicate rows"}, {"rule_id": "ORD-012", "dataset_id": "sales_orders", "severity": "Info", "record_key": "SO100676", "record_json": "{\"order_id\":\"SO100676\",\"order_date\":\"2026-08-22\",\"ship_date\":\"2026-08-28\",\"customer_id\":\"C00018\",\"product_id\":\"P0042\",\"quantity\":5,\"unit_price\":28766.36,\"discount_pct\":5.0,\"net_amount\":136640.21,\"status\":\"Shipped\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "No exact duplicate rows"}, {"rule_id": "ORD-012", "dataset_id": "sales_orders", "severity": "Info", "record_key": "SO101151", "record_json": "{\"order_id\":\"SO101151\",\"order_date\":\"2026-10-11\",\"customer_id\":\"C00382\",\"product_id\":\"P0014\",\"quantity\":2,\"unit_price\":5925.99,\"discount_pct\":0.0,\"net_amount\":11851.98,\"status\":\"Placed\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "No exact duplicate rows"}, {"rule_id": "ORD-012", "dataset_id": "sales_orders", "severity": "Info", "record_key": "SO101151", "record_json": "{\"order_id\":\"SO101151\",\"order_date\":\"2026-10-11\",\"customer_id\":\"C00382\",\"product_id\":\"P0014\",\"quantity\":2,\"unit_price\":5925.99,\"discount_pct\":0.0,\"net_amount\":11851.98,\"status\":\"Placed\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "No exact duplicate rows"}, {"rule_id": "ORD-012", "dataset_id": "sales_orders", "severity": "Info", "record_key": "SO101333", "record_json": "{\"order_id\":\"SO101333\",\"order_date\":\"2026-11-08\",\"ship_date\":\"2026-11-12\",\"customer_id\":\"C00400\",\"product_id\":\"P0040\",\"quantity\":1,\"unit_price\":3382.38,\"discount_pct\":15.0,\"net_amount\":2875.02,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "No exact duplicate rows"}, {"rule_id": "ORD-012", "dataset_id": "sales_orders", "severity": "Info", "record_key": "SO101333", "record_json": "{\"order_id\":\"SO101333\",\"order_date\":\"2026-11-08\",\"ship_date\":\"2026-11-12\",\"customer_id\":\"C00400\",\"product_id\":\"P0040\",\"quantity\":1,\"unit_price\":3382.38,\"discount_pct\":15.0,\"net_amount\":2875.02,\"status\":\"Delivered\",\"load_ts\":\"2026-11-19T18:26:11.000+05:30\"}", "failure_reason": "No exact duplicate rows"}, {"rule_id": "PRD-001", "dataset_id": "sales_products", "severity": "Critical", "record_key": "P0021", "record_json": "{\"product_id\":\"P0021\",\"product_name\":\"Laptop model 021\",\"category\":\"Laptops\",\"unit_price\":116378.31,\"load_ts\":\"2026-11-17T17:26:11.000+05:30\"}", "failure_reason": "Product ID is unique"}, {"rule_id": "PRD-001", "dataset_id": "sales_products", "severity": "Critical", "record_key": "P0021", "record_json": "{\"product_id\":\"P0021\",\"product_name\":\"Laptop model 021\",\"category\":\"Laptops\",\"unit_price\":116378.31,\"load_ts\":\"2026-11-17T17:26:11.000+05:30\"}", "failure_reason": "Product ID is unique"}, {"rule_id": "PRD-002", "dataset_id": "sales_products", "severity": "Critical", "record_key": "P0013", "record_json": "{\"product_id\":\"P0013\",\"product_name\":\"Accessorie model 013\",\"category\":\"Accessories\",\"load_ts\":\"2026-11-17T17:26:11.000+05:30\"}", "failure_reason": "Price is mandatory"}, {"rule_id": "PRD-002", "dataset_id": "sales_products", "severity": "Critical", "record_key": "P0023", "record_json": "{\"product_id\":\"P0023\",\"product_name\":\"Accessorie model 023\",\"category\":\"Accessories\",\"load_ts\":\"2026-11-17T17:26:11.000+05:30\"}", "failure_reason": "Price is mandatory"}, {"rule_id": "PRD-003", "dataset_id": "sales_products", "severity": "Warning", "record_key": "P0008", "record_json": "{\"product_id\":\"P0008\",\"product_name\":\"Accessorie model 008\",\"category\":\"Accessories\",\"unit_price\":-499.0,\"load_ts\":\"2026-11-17T17:26:11.000+05:30\"}", "failure_reason": "Price between 1 and 5 lakh"}, {"rule_id": "PRD-004", "dataset_id": "sales_products", "severity": "Warning", "record_key": "P0014", "record_json": "{\"product_id\":\"P0014\",\"product_name\":\"Networking model 014\",\"category\":\"Misc\",\"unit_price\":5925.99,\"load_ts\":\"2026-11-17T17:26:11.000+05:30\"}", "failure_reason": "Category from master list"}], "qcount": {"ORD-010": 8, "ORD-005": 6, "ORD-008": 22, "ORD-009": 15, "ORD-003": 25, "ORD-006": 12, "ORD-007": 30, "CUS-004": 18, "CUS-005": 16, "CUS-006": 9, "CUS-007": 6, "ORD-011": 18, "ORD-012": 20, "ORD-002": 20, "ORD-004": 40, "PRD-003": 1, "PRD-001": 2, "CUS-002": 10, "CUS-003": 12, "PRD-002": 2, "PRD-004": 1}, "datasets": [{"dataset_id": "sales_customers", "table_name": "sales_customers", "layer": "Silver", "primary_key": "customer_id", "owner_email": "crm.owner@example.com", "sla_hours": 24, "is_active": true}, {"dataset_id": "sales_products", "table_name": "sales_products", "layer": "Silver", "primary_key": "product_id", "owner_email": "catalog.owner@example.com", "sla_hours": 24, "is_active": true}, {"dataset_id": "sales_orders", "table_name": "sales_orders", "layer": "Silver", "primary_key": "order_id", "owner_email": "sales.owner@example.com", "sla_hours": 24, "is_active": true}], "profile": {"sales_customers": {"rows": 605, "columns": [{"column": "customer_id", "null_pct": 0.0, "distinct": 600, "min": "C00001", "max": "C00600"}, {"column": "customer_name", "null_pct": 0.0, "distinct": 386, "min": "Aadhya Agarwal", "max": "Vivaan Singh"}, {"column": "email", "null_pct": 1.98, "distinct": 588, "min": "aadhya.agarwal275@example.in", "max": "vivaan.singh410@example.in"}, {"column": "phone", "null_pct": 0.0, "distinct": 600, "min": "0021660", "max": "9992964398"}, {"column": "gstin", "null_pct": 35.21, "distinct": 390, "min": "07BADWF1552X1ZD", "max": "36ZRYIT7952B1Z9"}, {"column": "state_code", "null_pct": 0.0, "distinct": 11, "min": "Bengal", "max": "kar"}, {"column": "segment", "null_pct": 0.0, "distinct": 3, "min": "Enterprise", "max": "SMB"}, {"column": "created_date", "null_pct": 0.0, "distinct": 441, "min": "2024-06-04", "max": "2026-10-17"}, {"column": "load_ts", "null_pct": 0.0, "distinct": 1, "min": "2026-11-19 19:26:11", "max": "2026-11-19 19:26:11"}]}, "sales_products": {"rows": 61, "columns": [{"column": "product_id", "null_pct": 0.0, "distinct": 60, "min": "P0001", "max": "P0060"}, {"column": "product_name", "null_pct": 0.0, "distinct": 60, "min": "Accessorie model 003", "max": "Software model 060"}, {"column": "category", "null_pct": 0.0, "distinct": 6, "min": "Accessories", "max": "Software"}, {"column": "unit_price", "null_pct": 3.28, "distinct": 58, "min": "-499.0", "max": "149694.32"}, {"column": "load_ts", "null_pct": 0.0, "distinct": 1, "min": "2026-11-17 17:26:11", "max": "2026-11-17 17:26:11"}]}, "sales_orders": {"rows": 8010, "columns": [{"column": "order_id", "null_pct": 0.0, "distinct": 8000, "min": "SO100001", "max": "SO108000"}, {"column": "order_date", "null_pct": 0.0, "distinct": 187, "min": "2026-05-23", "max": "2026-12-27"}, {"column": "ship_date", "null_pct": 10.51, "distinct": 187, "min": "2026-05-21", "max": "2026-11-24"}, {"column": "customer_id", "null_pct": 0.31, "distinct": 640, "min": "C00001", "max": "C99505"}, {"column": "product_id", "null_pct": 0.0, "distinct": 58, "min": "P0001", "max": "P9999"}, {"column": "quantity", "null_pct": 0.0, "distinct": 6, "min": "0", "max": "5"}, {"column": "unit_price", "null_pct": 0.0, "distinct": 57, "min": "2125.8", "max": "149694.32"}, {"column": "discount_pct", "null_pct": 0.0, "distinct": 7, "min": "0.0", "max": "50.0"}, {"column": "net_amount", "null_pct": 0.0, "distinct": 1162, "min": "-430765.32", "max": "748471.6"}, {"column": "status", "null_pct": 0.0, "distinct": 8, "min": "Cancelled", "max": "shipped"}, {"column": "load_ts", "null_pct": 0.0, "distinct": 1, "min": "2026-11-19 18:26:11", "max": "2026-11-19 18:26:11"}]}}};
+</script>
+<script>
+// ---------------- state ----------------
+const W = {Critical:3, Warning:2, Info:1};
+const TABLE_TYPES = ["freshness","row_count_min","volume_change","schema_drift","recon_count"];
+const CHECKS = {
+  not_null:{label:"Not null", dim:"Completeness", params:[]},
+  unique:{label:"Unique", dim:"Uniqueness", params:[]},
+  duplicate_rows:{label:"No duplicate rows", dim:"Uniqueness", params:[], table:false, nocol:true},
+  regex:{label:"Matches pattern (regex)", dim:"Validity", params:[{k:"pattern",l:"Pattern",ph:"^[6-9][0-9]{9}$"}]},
+  allowed_values:{label:"Allowed values", dim:"Validity", params:[{k:"values",l:"Values (comma separated)",ph:"Open, Closed",list:true}]},
+  range:{label:"Value range", dim:"Validity", params:[{k:"min",l:"Min",num:true},{k:"max",l:"Max",num:true}]},
+  data_type:{label:"Data type", dim:"Validity", params:[{k:"type",l:"Type",ph:"decimal(18,2)"}]},
+  foreign_key:{label:"Exists in reference table", dim:"Referential integrity", params:[{k:"ref_table",l:"Reference table",ph:"sales_customers"},{k:"ref_column",l:"Reference column",ph:"customer_id"}]},
+  cross_column:{label:"Cross-column rule", dim:"Consistency", params:[{k:"expression",l:"SQL expression that must be true",ph:"end_date >= start_date"}], nocol:true},
+  custom_sql:{label:"Custom SQL rule", dim:"Business rule", params:[{k:"expression",l:"SQL expression that must be true",ph:"discount_pct <= 30"}], nocol:true},
+  freshness:{label:"Freshness (SLA)", dim:"Timeliness", params:[{k:"sla_hours",l:"SLA hours",num:true}], table:true},
+  row_count_min:{label:"Minimum row count", dim:"Volume", params:[{k:"min",l:"Minimum rows",num:true}], table:true, nocol:true},
+  volume_change:{label:"Volume change vs history", dim:"Volume", params:[{k:"max_change_pct",l:"Max change %",num:true},{k:"lookback_runs",l:"Look-back runs",num:true}], table:true, nocol:true},
+  schema_drift:{label:"Schema drift", dim:"Schema", params:[], table:true, nocol:true},
+  recon_count:{label:"Reconcile count with source", dim:"Reconciliation", params:[{k:"source_table",l:"Source table"},{k:"tolerance",l:"Tolerance (rows)",num:true}], table:true, nocol:true},
+};
+const DIMS = ["Completeness","Uniqueness","Validity","Referential integrity","Consistency","Timeliness","Volume","Schema","Business rule","Reconciliation"];
+const NOW = new Date();
+const S = {
+  view: "overview",
+  datasets: DATA.datasets.map(d => ({...d, lakehouse:"lh_sales", rows: DATA.profile[d.table_name]?.rows ?? 0})),
+  rules: DATA.rules.map(r => ({...r, params: JSON.parse(r.params_json||"{}"), is_active:true})),
+  results: {},          // rule_id -> {checked, failed, metric, detail, passedTable}
+  quarantine: DATA.quarantine.map((q,i) => ({...q, id:i, status:"New"})),
+  qcount: {...DATA.qcount},
+  lastRun: {},          // dataset_id -> Date
+  history: {},          // dataset_id -> [{t,score}]
+  schedule: {on:true, freq:"Daily", time:"06:30"},
+  resultsDs: "sales_orders", rulesDs: "ALL", qRule: "ALL", qDs:"ALL",
+  selRule: null, fixedPending: {},  // rule_id -> count fixed awaiting re-run
+};
+DATA.results.forEach(r => {
+  S.results[r.rule_id] = {checked:r.records_checked, failed:r.records_failed, metric:r.metric_value, detail:r.detail,
+    passedTable: r.status === "Pass", samples: JSON.parse(r.sample_failed_keys||"[]")};
+});
+const runStart = DATA.runs.reduce((m,r)=>Math.max(m, Date.parse(r.start_ts.replace(" ","T"))), 0);
+S.datasets.forEach((d,i) => { S.lastRun[d.dataset_id] = new Date(NOW.getTime() - (42 - i*3)*60000); });
+
+// deterministic pseudo-random for simulated history
+function rng(seed){ let s = seed; return () => (s = (s*16807) % 2147483647) / 2147483647; }
+function seedOf(str){ let h=7; for (const c of str) h = (h*31 + c.charCodeAt(0)) % 2147483647; return h || 1; }
+
+// ---------------- scoring ----------------
+function ruleEval(r){
+  const res = S.results[r.rule_id];
+  if (!res) return null;
+  if (TABLE_TYPES.includes(r.check_type)) {
+    const p = res.passedTable;
+    return {checked:res.checked, failed:p?0:1, pass_pct:p?100:0, passed:p, detail:res.detail, metric:res.metric, table:true};
+  }
+  const pass_pct = res.checked ? (res.checked - res.failed)/res.checked*100 : 100;
+  return {checked:res.checked, failed:res.failed, pass_pct, passed: pass_pct >= r.threshold_pct - 1e-9,
+          detail:`${res.failed.toLocaleString()} of ${res.checked.toLocaleString()} rows failed`, metric:res.metric, table:false};
+}
+function dsEval(dsId){
+  const rules = S.rules.filter(r => r.dataset_id === dsId && r.is_active);
+  const ev = rules.map(r => ({r, e: ruleEval(r)})).filter(x => x.e);
+  const tw = ev.reduce((a,x)=>a+W[x.r.severity],0) || 1;
+  const score = ev.length ? ev.reduce((a,x)=>a+W[x.r.severity]*x.e.pass_pct,0)/tw : null;
+  const crit = ev.filter(x => !x.e.passed && x.r.severity==="Critical");
+  const warn = ev.filter(x => !x.e.passed && x.r.severity!=="Critical");
+  const status = !ev.length ? "Not run" : crit.length ? "Failed" : warn.length ? "Warning" : "Passed";
+  const quarantined = ev.filter(x=>!x.e.table).reduce((a,x)=>a+x.e.failed,0);
+  return {score, status, crit, warn, ev, rulesTotal: ev.length, quarantined};
+}
+function overall(){
+  let tw=0, ts=0;
+  S.datasets.forEach(d => dsEval(d.dataset_id).ev.forEach(x => { tw+=W[x.r.severity]; ts+=W[x.r.severity]*x.e.pass_pct; }));
+  return tw ? ts/tw : 100;
+}
+function dimScores(){
+  const m = {};
+  S.datasets.forEach(d => dsEval(d.dataset_id).ev.forEach(x => {
+    const k = x.r.dimension; m[k] ??= {tw:0, ts:0, n:0, fail:0};
+    m[k].tw += W[x.r.severity]; m[k].ts += W[x.r.severity]*x.e.pass_pct; m[k].n++; if(!x.e.passed) m[k].fail++;
+  }));
+  return DIMS.filter(k=>m[k]).map(k => ({dim:k, score:m[k].ts/m[k].tw, n:m[k].n, fail:m[k].fail}));
+}
+function initHistory(){
+  S.datasets.forEach(d => {
+    const now = dsEval(d.dataset_id).score, r = rng(seedOf(d.dataset_id));
+    const arr = [];
+    for (let i=13;i>=1;i--) {
+      const base = Math.min(100, now + (100-now)*0.15 + (r()-0.5)*(d.dataset_id==="sales_products"?14:1.6));
+      arr.push({t:new Date(NOW.getTime()-i*864e5), score: Math.max(0, Math.min(100, base))});
+    }
+    arr.push({t:S.lastRun[d.dataset_id], score: now});
+    S.history[d.dataset_id] = arr;
+  });
+}
+initHistory();
+
+// ---------------- helpers ----------------
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (n,d=1) => n==null ? "—" : Number(n).toFixed(d);
+const scoreColor = s => s==null ? "var(--ink3)" : s >= 98 ? "var(--good)" : s >= 90 ? "var(--warn)" : "var(--bad)";
+let ago = t => { const m = Math.round((NOW_live() - t)/60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m/60)} h ago` : `${Math.round(m/1440)} d ago`; };
+const NOW_live = () => new Date();
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("on"),2600); }
+function badge(cls, txt){ return `<span class="badge b-${cls}">${esc(txt ?? cls)}</span>`; }
+function statusBadge(s){ if (s==="Not run") return `<span class="badge b-neutral">Not run</span>`; const ic = s==="Passed"?"✓":s==="Failed"?"✕":"!"; return `<span class="badge b-${s}">${ic} ${s}</span>`; }
+function ring(score, size=64){
+  const r = size/2-6, c = 2*Math.PI*r, off = c*(1-(score??0)/100);
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="DQ score ${fmt(score)}">
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="#eee" stroke-width="7"/>
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${scoreColor(score)}" stroke-width="7" stroke-linecap="round"
+      stroke-dasharray="${c}" stroke-dashoffset="${off}" transform="rotate(-90 ${size/2} ${size/2})"/>
+    <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" font-size="${size>70?17:14}" font-weight="600" fill="#242424">${fmt(score)}</text></svg>`;
+}
+function spark(arr, w=150, h=36){
+  if (!arr || arr.length<2) return `<span class="muted" style="font-size:12px">No history yet</span>`;
+  const lo = Math.min(...arr.map(a=>a.score), 90), hi = 100;
+  const X = i => 2 + i*(w-4)/(arr.length-1), Y = v => h-3 - (v-lo)/(hi-lo||1)*(h-6);
+  const d = arr.map((a,i)=>`${i?"L":"M"}${X(i).toFixed(1)} ${Y(a.score).toFixed(1)}`).join("");
+  const last = arr[arr.length-1];
+  return `<svg width="${w}" height="${h}" role="img" aria-label="14-day score trend"><path d="${d}" fill="none" stroke="${scoreColor(last.score)}" stroke-width="1.75"/>
+    <circle cx="${X(arr.length-1)}" cy="${Y(last.score)}" r="3" fill="${scoreColor(last.score)}"/></svg>`;
+}
+function passBar(pct, th){
+  const col = pct >= th ? "var(--good)" : "var(--bad)";
+  const lo = 98, map = v => Math.max(0, (v-lo)/(100-lo)*100);
+  return `<div class="bar" title="Pass ${fmt(pct,2)}% · threshold ${th}% (axis 98–100%)"><i style="width:${map(pct)}%;background:${col}"></i><span class="th" style="left:calc(${map(th)}% - 1px)"></span></div>`;
+}
+const ICONS = {
+  overview:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+  datasets:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',
+  rules:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/></svg>',
+  run:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l5.5-3.5z" fill="currentColor"/></svg>',
+  results:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+  quarantine:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg>',
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>',
+  play:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5v14l12-7z"/></svg>',
+  refresh:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/></svg>',
+  report:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 16v-3M12 16V9M16 16v-5"/></svg>',
+  clock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+};
+const VIEWS = [["overview","Overview"],["datasets","Datasets"],["rules","Rules"],["run","Run & schedule"],["results","Results"],["quarantine","Quarantine"]];
+
+// ---------------- shell ----------------
+function renderShell(){
+  $("#rail").innerHTML = VIEWS.map(([k,l]) => `<button class="${S.view===k?"on":""}" data-go="${k}" title="${l}">${ICONS[k]}<span>${l.split(" ")[0]}</span></button>`).join("");
+  $("#tabs").innerHTML = VIEWS.map(([k,l]) => `<button class="${S.view===k?"on":""}" data-go="${k}">${l}</button>`).join("");
+  const last = Math.max(...Object.values(S.lastRun).filter(Boolean).map(d=>d.getTime()));
+  $("#lastRunMeta").textContent = `Last run ${ago(last)}`;
+  const rb = {
+    overview: `<button class="btn pri" data-act="runall">${ICONS.play} Run all checks</button><button class="btn" data-go="datasets" data-act="onboard">${ICONS.plus} Onboard dataset</button><button class="btn" data-act="pbi">${ICONS.report} Open Power BI report</button>`,
+    datasets: `<button class="btn pri" data-act="onboard">${ICONS.plus} Onboard dataset</button><button class="btn" data-act="runall">${ICONS.play} Run all checks</button>`,
+    rules: `<button class="btn pri" data-act="newrule">${ICONS.plus} New rule</button><button class="btn" data-act="runall">${ICONS.play} Run all checks</button>`,
+    run: `<button class="btn pri" data-act="runsel">${ICONS.play} Run selected</button>`,
+    results: `<button class="btn pri" data-act="rundsres">${ICONS.play} Re-run this dataset</button><button class="btn" data-act="pbi">${ICONS.report} Open Power BI report</button>`,
+    quarantine: `<button class="btn pri" data-act="reprocess">${ICONS.refresh} Reprocess fixed records</button>`,
+  }[S.view];
+  $("#ribbon").innerHTML = rb;
+}
+function go(v){ S.view = v; if (location.hash !== "#"+v) history.replaceState(null,"","#"+v); render(); window.scrollTo(0,0); $(".main").scrollTop = 0; }
+function render(){ renderShell(); $("#view").innerHTML = ({overview:vOverview, datasets:vDatasets, rules:vRules, run:vRun, results:vResults, quarantine:vQuarantine})[S.view](); afterRender(); }
+function afterRender(){ if (S.view==="run" && S.runLogHtml) { const el=$("#runLog"); el.innerHTML=S.runLogHtml; el.scrollTop=1e9; $("#runProg").style.width = S.runProg||"0"; } }
+
+// ---------------- views ----------------
+function vOverview(){
+  const ov = overall();
+  const evs = S.datasets.map(d => ({d, e: dsEval(d.dataset_id)}));
+  const crit = evs.reduce((a,x)=>a+x.e.crit.length,0);
+  const rulesN = S.rules.filter(r=>r.is_active).length;
+  const failingRules = evs.reduce((a,x)=>a+x.e.crit.length+x.e.warn.length,0);
+  const qOpen = Object.values(S.qcount).reduce((a,b)=>a+b,0);
+  const blocked = evs.filter(x=>x.e.status==="Failed").map(x=>x.d.dataset_id);
+  const dims = dimScores();
+  const top = evs.flatMap(x => [...x.e.crit, ...x.e.warn].map(f => ({...f, ds:x.d.dataset_id})))
+                 .sort((a,b)=> W[b.r.severity]-W[a.r.severity] || a.e.pass_pct-b.e.pass_pct).slice(0,6);
+  return `
+  ${blocked.length ? `<div class="banner bad"><b>Promotion blocked:</b> ${blocked.length} of ${S.datasets.length} datasets have Critical rule failures (${blocked.join(", ")}). Pipelines will not load these into Gold until fixed.</div>` : `<div class="banner">All datasets clear of Critical failures. Pipelines can promote to Gold.</div>`}
+  <div class="grid g5">
+    <div class="card kpi"><div class="lbl">Overall DQ score</div><div class="val" style="color:${scoreColor(ov)}">${fmt(ov)}%</div><div class="note">Weighted by rule severity</div></div>
+    <div class="card kpi"><div class="lbl">Datasets monitored</div><div class="val">${S.datasets.length}</div><div class="note">${S.datasets.reduce((a,d)=>a+d.rows,0).toLocaleString()} rows checked</div></div>
+    <div class="card kpi"><div class="lbl">Active rules</div><div class="val">${rulesN}</div><div class="note">${failingRules} failing</div></div>
+    <div class="card kpi"><div class="lbl">Critical failures</div><div class="val" style="color:${crit?"var(--bad)":"var(--good)"}">${crit}</div><div class="note">Block promotion to Gold</div></div>
+    <div class="card kpi"><div class="lbl">Records in quarantine</div><div class="val">${qOpen.toLocaleString()}</div><div class="note">Awaiting remediation</div></div>
+  </div>
+  <h3 style="margin:22px 0 10px;font-size:15px">Datasets</h3>
+  <div class="grid g3">
+    ${evs.map(({d,e}) => `
+    <div class="card dscard" data-openres="${d.dataset_id}">
+      <div class="dshead"><div><div class="dsname">${esc(d.table_name)}</div><div class="sub">${d.lakehouse} · ${d.layer} · ${d.rows.toLocaleString()} rows</div></div>${statusBadge(e.status)}</div>
+      <div class="dsrow">${ring(e.score)}
+        <div class="facts"><span>Rules</span><b>${e.rulesTotal} active · ${e.crit.length+e.warn.length} failing</b><span>Critical</span><b style="color:${e.crit.length?"var(--bad)":"inherit"}">${e.crit.length} failed</b><span>Last run</span><b>${ago(S.lastRun[d.dataset_id])}</b></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:10px"><span class="sub">14-day trend</span>${spark(S.history[d.dataset_id])}</div>
+    </div>`).join("")}
+  </div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card"><h3>Top issues</h3>
+      <table><thead><tr><th>Rule</th><th>Dataset</th><th>Dimension</th><th>Severity</th><th>Pass %</th><th>Failed</th></tr></thead><tbody>
+      ${top.map(f => `<tr class="click" data-openrule="${f.r.rule_id}"><td><b>${f.r.rule_id}</b> <span class="muted">${esc(f.r.description)}</span></td><td>${f.ds}</td><td>${f.r.dimension}</td><td>${badge(f.r.severity)}</td><td>${fmt(f.e.pass_pct,2)}%</td><td>${f.e.table? esc(f.e.detail) : f.e.failed.toLocaleString()+" rows"}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">No failing rules 🎉</td></tr>`}
+      </tbody></table>
+    </div>
+    <div class="card"><h3>Score by DQ dimension</h3>
+      ${dims.map(x => `<div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px"><span>${x.dim} <span class="muted">· ${x.n} rule${x.n>1?"s":""}${x.fail?`, ${x.fail} failing`:""}</span></span><b style="color:${scoreColor(x.score)}">${fmt(x.score)}%</b></div>
+        <div class="bar"><i style="width:${x.score}%;background:${scoreColor(x.score)}"></i></div></div>`).join("")}
+      <div class="legend" style="margin-top:8px"><span><i class="dot" style="background:var(--good)"></i>≥ 98% good</span><span><i class="dot" style="background:var(--warn)"></i>90–98% attention</span><span><i class="dot" style="background:var(--bad)"></i>&lt; 90% poor</span></div>
+    </div>
+  </div>`;
+}
+
+function vDatasets(){
+  return `<div class="card" style="padding:0">
+  <table><thead><tr><th>Dataset</th><th>Lakehouse</th><th>Layer</th><th>Primary key</th><th>Rows</th><th>Owner</th><th>SLA</th><th>Rules</th><th>DQ score</th><th>Status</th><th>Last run</th><th></th></tr></thead><tbody>
+  ${S.datasets.map(d => { const e = dsEval(d.dataset_id); return `<tr>
+    <td><b>${esc(d.table_name)}</b></td><td>${d.lakehouse}</td><td>${d.layer}</td><td class="mono">${esc(d.primary_key)}</td><td>${d.rows.toLocaleString()}</td>
+    <td class="muted">${esc(d.owner_email)}</td><td>${d.sla_hours} h</td><td>${e.rulesTotal}</td>
+    <td><b style="color:${scoreColor(e.score)}">${fmt(e.score,2)}</b></td><td>${statusBadge(e.status)}</td><td class="muted">${ago(S.lastRun[d.dataset_id])}</td>
+    <td style="white-space:nowrap"><button class="btn sm" data-profile="${d.dataset_id}">Profile</button> <button class="btn sm" data-openres="${d.dataset_id}">Results</button></td></tr>`; }).join("")}
+  </tbody></table></div>
+  <p class="muted" style="font-size:12px;margin-top:10px">Datasets are stored in <span class="mono">dq_dataset</span>. Onboarding a table profiles it and suggests rules from the profile.</p>`;
+}
+
+function vRules(){
+  const list = S.rules.filter(r => S.rulesDs==="ALL" || r.dataset_id===S.rulesDs);
+  return `<div class="toolbar">
+    <span class="muted">Dataset</span>
+    ${["ALL", ...S.datasets.map(d=>d.dataset_id)].map(k => `<button class="chip ${S.rulesDs===k?"on":""}" data-rulesds="${k}">${k==="ALL"?"All":k}</button>`).join("")}
+    <span style="flex:1"></span><span class="muted">${list.length} rules · ${list.filter(r=>r.is_active).length} active</span>
+  </div>
+  <div class="card" style="padding:0"><table><thead><tr><th>Active</th><th>Rule</th><th>Dataset</th><th>Column</th><th>Dimension</th><th>Check</th><th>Parameters</th><th>Threshold</th><th>Severity</th><th>Last result</th><th></th></tr></thead><tbody>
+  ${list.map(r => { const e = ruleEval(r); return `<tr>
+    <td><button class="switch ${r.is_active?"on":""}" data-toggle="${r.rule_id}" aria-label="Toggle ${r.rule_id}"></button></td>
+    <td><b>${r.rule_id}</b><div class="muted" style="font-size:12px">${esc(r.description)}</div></td><td>${r.dataset_id}</td><td class="mono">${esc(r.column_name ?? "—")}</td>
+    <td>${r.dimension}</td><td>${CHECKS[r.check_type]?.label ?? r.check_type}</td><td class="mono" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(JSON.stringify(r.params))}">${esc(paramText(r))}</td>
+    <td>${TABLE_TYPES.includes(r.check_type)?"pass/fail":r.threshold_pct+"%"}</td><td>${badge(r.severity)}</td>
+    <td>${!r.is_active? badge("neutral","Inactive") : e ? (e.passed? badge("pass","Pass") : badge("fail","Fail")) : badge("neutral","Not run")}</td>
+    <td><button class="btn sm" data-editrule="${r.rule_id}">Edit</button></td></tr>`; }).join("")}
+  </tbody></table></div>`;
+}
+function paramText(r){
+  const p = r.params; if (!p || !Object.keys(p).length) return "—";
+  if (p.values) return p.values.join(", ");
+  if (p.expected_columns) return `${p.expected_columns.length} expected columns`;
+  return Object.entries(p).map(([k,v])=>`${k}=${v}`).join("  ");
+}
+
+function vRun(){
+  S.runSel ??= Object.fromEntries(S.datasets.map(d=>[d.dataset_id,true]));
+  return `<div class="grid g2">
+  <div class="card"><h3>Run checks now</h3>
+    <div class="sub" style="margin-bottom:10px">Triggers the <span class="mono">nb_dq_engine</span> notebook through the Fabric Job Scheduler API, one job per dataset.</div>
+    <table><thead><tr><th></th><th>Dataset</th><th>Active rules</th><th>Rows</th><th>Last run</th><th>Status</th></tr></thead><tbody>
+    ${S.datasets.map(d => { const e=dsEval(d.dataset_id); return `<tr><td><input type="checkbox" data-runsel="${d.dataset_id}" ${S.runSel[d.dataset_id]?"checked":""} aria-label="Select ${d.dataset_id}"></td><td><b>${d.table_name}</b></td><td>${e.rulesTotal}</td><td>${d.rows.toLocaleString()}</td><td class="muted">${ago(S.lastRun[d.dataset_id])}</td><td>${statusBadge(e.status)}</td></tr>`; }).join("")}
+    </tbody></table>
+    <div style="display:flex;gap:16px;margin-top:14px;align-items:center;flex-wrap:wrap">
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="optCrit" checked> Fail the job on Critical failures</label>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="optInc"> Incremental (today's load only)</label>
+    </div>
+    <div class="progress"><i id="runProg"></i></div>
+    <div class="log" id="runLog"><span class="dim">Job output appears here. Select datasets and click “Run selected”.</span></div>
+  </div>
+  <div>
+    <div class="card"><h3>Schedule</h3>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px"><button class="switch ${S.schedule.on?"on":""}" data-act="schedtoggle" aria-label="Schedule on/off"></button><span>${S.schedule.on?"Scheduled run is on":"Scheduled run is off"}</span></div>
+      <div class="row2"><div class="field"><label>Repeat</label><select id="schFreq">${["Hourly","Daily","Weekly"].map(f=>`<option ${S.schedule.freq===f?"selected":""}>${f}</option>`).join("")}</select></div>
+      <div class="field"><label>Time (IST)</label><input id="schTime" type="time" value="${S.schedule.time}"></div></div>
+      <div class="field"><label>Also run after pipeline</label><select><option>pl_sales_daily_load (on success)</option><option>None</option></select><div class="hint">Recommended: run DQ as a gate inside the load pipeline.</div></div>
+      <button class="btn pri" data-act="savesched">Save schedule</button>
+    </div>
+    <div class="card" style="margin-top:16px"><h3>Run history</h3>
+      <table><thead><tr><th>When</th><th>Dataset</th><th>Score</th><th>Status</th></tr></thead><tbody>
+      ${runHistoryRows()}</tbody></table>
+    </div>
+  </div></div>`;
+}
+function runHistoryRows(){
+  const rows = [];
+  S.datasets.forEach(d => S.history[d.dataset_id].slice(-4).forEach(h => rows.push({d:d.dataset_id, ...h})));
+  rows.sort((a,b)=>b.t-a.t);
+  return rows.slice(0,8).map(r => `<tr><td class="muted">${r.t.toLocaleDateString("en-IN",{day:"2-digit",month:"short"})} ${r.t.toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit",hourCycle:"h23"})}</td><td>${r.d}</td><td><b style="color:${scoreColor(r.score)}">${fmt(r.score,2)}</b></td><td>${statusBadge(r.score>=99.95?"Passed":(r.d===r.d && dsEval(r.d).status))}</td></tr>`).join("");
+}
+
+function vResults(){
+  const d = S.datasets.find(x=>x.dataset_id===S.resultsDs) || S.datasets[0];
+  const e = dsEval(d.dataset_id);
+  const rows = [...e.ev].sort((a,b)=> (a.e.passed-b.e.passed) || (W[b.r.severity]-W[a.r.severity]) || a.r.rule_id.localeCompare(b.r.rule_id));
+  return `<div class="toolbar"><span class="muted">Dataset</span>
+    ${S.datasets.map(x => `<button class="chip ${x.dataset_id===d.dataset_id?"on":""}" data-resds="${x.dataset_id}">${x.dataset_id}</button>`).join("")}</div>
+  <div class="grid" style="grid-template-columns:auto 1fr;align-items:stretch">
+    <div class="card" style="display:flex;gap:18px;align-items:center">${ring(e.score,92)}<div><div class="dsname">${d.table_name}</div><div style="margin:6px 0">${statusBadge(e.status)}</div><div class="sub">${d.rows.toLocaleString()} rows · run ${ago(S.lastRun[d.dataset_id])}</div></div></div>
+    <div class="card"><div class="facts" style="grid-template-columns:repeat(4,auto 1fr);gap:8px 14px">
+      <span>Rules run</span><b>${e.rulesTotal}</b><span>Passed</span><b style="color:var(--good)">${e.rulesTotal-e.crit.length-e.warn.length}</b>
+      <span>Critical failed</span><b style="color:var(--bad)">${e.crit.length}</b><span>Warning / Info failed</span><b style="color:var(--warn)">${e.warn.length}</b>
+      <span>Failing rows</span><b>${e.quarantined.toLocaleString()}</b><span>Owner</span><b>${esc(d.owner_email)}</b>
+      <span>Gate decision</span><b>${e.crit.length?"Stop – do not promote":"Promote to Gold"}</b><span>Engine</span><b class="mono">nb_dq_engine</b></div>
+      <div class="sub" style="margin-top:10px">Pass-% bars are zoomed to 98–100% so small failure rates are visible; the black tick is the rule's threshold.</div></div>
+  </div>
+  <div class="card" style="padding:0;margin-top:16px"><table><thead><tr><th>Status</th><th>Rule</th><th>Column</th><th>Dimension</th><th>Severity</th><th style="width:170px">Pass %</th><th>Threshold</th><th>Result</th><th></th></tr></thead><tbody>
+  ${rows.map(({r,e}) => `<tr class="click ${S.selRule===r.rule_id?"sel":""}" data-openrule="${r.rule_id}">
+    <td>${e.passed?badge("pass","✓ Pass"):badge("fail","✕ Fail")}</td><td><b>${r.rule_id}</b> <span class="muted">${esc(r.description)}</span></td><td class="mono">${esc(r.column_name??"—")}</td>
+    <td>${r.dimension}</td><td>${badge(r.severity)}</td>
+    <td>${e.table ? `<span class="muted">table check</span>` : `<div style="display:flex;align-items:center;gap:8px">${passBar(e.pass_pct, r.threshold_pct)}<span style="font-size:12px;width:48px">${fmt(e.pass_pct,2)}</span></div>`}</td>
+    <td>${e.table?"—":r.threshold_pct+"%"}</td><td class="muted" style="font-size:12px">${esc(e.detail)}</td><td><span class="link">Details</span></td></tr>`).join("")}
+  </tbody></table></div>`;
+}
+
+function vQuarantine(){
+  const list = S.quarantine.filter(q => (S.qDs==="ALL"||q.dataset_id===S.qDs) && (S.qRule==="ALL"||q.rule_id===S.qRule));
+  const rulesWithQ = [...new Set(S.quarantine.filter(q=>S.qDs==="ALL"||q.dataset_id===S.qDs).map(q=>q.rule_id))].sort();
+  const fixed = S.quarantine.filter(q=>q.status==="Fixed").length;
+  const total = Object.entries(S.qcount).filter(([k])=> (S.qDs==="ALL" || k.startsWith({sales_customers:"CUS",sales_products:"PRD",sales_orders:"ORD"}[S.qDs]))).reduce((a,[,v])=>a+v,0);
+  return `<div class="toolbar">
+    <span class="muted">Dataset</span><select data-qds>${["ALL",...S.datasets.map(d=>d.dataset_id)].map(k=>`<option value="${k}" ${S.qDs===k?"selected":""}>${k==="ALL"?"All datasets":k}</option>`).join("")}</select>
+    <span class="muted">Rule</span><select data-qrule><option value="ALL">All rules</option>${rulesWithQ.map(k=>`<option ${S.qRule===k?"selected":""}>${k}</option>`).join("")}</select>
+    <span style="flex:1"></span>
+    <span class="muted">${total.toLocaleString()} records in quarantine · showing up to 6 per rule · ${fixed} marked fixed</span>
+  </div>
+  <div class="card" style="padding:0"><table><thead><tr><th>Status</th><th>Record key</th><th>Dataset</th><th>Rule</th><th>Severity</th><th>Reason</th><th>Record</th><th>Actions</th></tr></thead><tbody>
+  ${list.map(q => { const rec = JSON.parse(q.record_json); const r = S.rules.find(x=>x.rule_id===q.rule_id); const col = r?.column_name;
+    const preview = col ? `${col} = ${rec[col]==null?"null":JSON.stringify(rec[col])}` : Object.entries(rec).slice(0,3).map(([k,v])=>`${k}=${v}`).join(", ");
+    return `<tr><td>${badge(q.status)}</td><td class="mono"><b>${esc(q.record_key)}</b></td><td>${q.dataset_id}</td><td>${q.rule_id}</td><td>${badge(q.severity)}</td><td>${esc(q.failure_reason)}</td>
+    <td class="mono" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><button class="link mono" data-viewrec="${q.id}">${esc(preview)}</button></td>
+    <td style="white-space:nowrap">${q.status==="New"?`<button class="btn sm" data-qfix="${q.id}">Mark fixed</button> <button class="btn sm" data-qign="${q.id}">Ignore</button>`:`<button class="btn sm" data-qundo="${q.id}">Undo</button>`}</td></tr>`; }).join("") || `<tr><td colspan="8" class="empty">No quarantined records for this filter.</td></tr>`}
+  </tbody></table></div>`;
+}
+
+// ---------------- drawers ----------------
+function openDrawer(html){ $("#drawer").innerHTML = html; $("#drawer").classList.add("on"); $("#scrim").classList.add("on"); $("#drawer").setAttribute("aria-hidden","false"); }
+function closeDrawer(){ $("#drawer").classList.remove("on"); $("#scrim").classList.remove("on"); $("#drawer").setAttribute("aria-hidden","true"); }
+
+function ruleDetail(id){
+  const r = S.rules.find(x=>x.rule_id===id); const e = ruleEval(r); const res = S.results[id];
+  S.selRule = id;
+  const qs = S.quarantine.filter(q=>q.rule_id===id);
+  openDrawer(`<header><h2>${r.rule_id} · ${esc(r.description)}</h2><button class="x" data-close>×</button></header>
+  <div class="body">
+    <div style="display:flex;gap:8px;margin-bottom:14px">${e?.passed?badge("pass","✓ Pass"):badge("fail","✕ Fail")} ${badge(r.severity)} <span class="badge b-neutral">${r.dimension}</span></div>
+    <div class="facts" style="margin-bottom:16px"><span>Dataset</span><b>${r.dataset_id}</b><span>Column</span><b class="mono">${esc(r.column_name??"—")}</b><span>Check</span><b>${CHECKS[r.check_type]?.label}</b><span>Parameters</span><b class="mono">${esc(paramText(r))}</b><span>Threshold</span><b>${TABLE_TYPES.includes(r.check_type)?"pass / fail":r.threshold_pct+"%"}</b><span>Result</span><b>${esc(e?.detail)}</b>${e && !e.table?`<span>Pass rate</span><b>${fmt(e.pass_pct,3)}%</b>`:""}</div>
+    ${res?.samples?.length ? `<h3 style="font-size:13px;margin:0 0 6px">Sample failing keys</h3><div class="mono" style="font-size:12px;line-height:1.7;margin-bottom:14px">${res.samples.slice(0,12).map(esc).join(" · ")}${res.samples.length>12?" …":""}</div>`:""}
+    ${qs.length ? `<h3 style="font-size:13px;margin:0 0 6px">Failing records (first ${qs.length} of ${(S.qcount[id]||0).toLocaleString()})</h3>
+      <table><thead><tr><th>Key</th><th>Value</th><th>Status</th></tr></thead><tbody>${qs.map(q=>{const rec=JSON.parse(q.record_json); const v = r.column_name ? (rec[r.column_name] ?? null) : "(row)"; return `<tr><td class="mono">${esc(q.record_key)}</td><td class="mono">${esc(v===null?"null":v)}</td><td>${badge(q.status)}</td></tr>`;}).join("")}</tbody></table>`
+      : `<p class="muted">${e?.table ? "Table-level check: no row-level records are quarantined." : "No failing records."}</p>`}
+    <h3 style="font-size:13px;margin:16px 0 6px">Generated check (PySpark)</h3>
+    <pre class="json">${esc(codeFor(r))}</pre>
+  </div>
+  <footer>${!e?.passed && !e?.table ? `<button class="btn" data-simfix="${id}">Simulate source fix</button>` : ""}${!e?.passed && r.check_type==="freshness" ? `<button class="btn" data-simreload="${id}">Simulate reload</button>` : ""}<button class="btn" data-editrule="${id}">Edit rule</button><button class="btn pri" data-qgo="${id}">Open in quarantine</button></footer>`);
+}
+function codeFor(r){
+  const c = r.column_name, p = r.params;
+  return ({
+    not_null:`F.col("${c}").isNull() | (F.trim(F.col("${c}")) == "")`,
+    unique:`F.count("*").over(Window.partitionBy("${c}")) > 1`,
+    regex:`~F.col("${c}").rlike(r"${p.pattern}")`,
+    allowed_values:`~F.col("${c}").isin(${JSON.stringify(p.values)})`,
+    range:`(F.col("${c}") < ${p.min ?? "-inf"}) | (F.col("${c}") > ${p.max ?? "inf"})`,
+    foreign_key:`left join ${p.ref_table}.${p.ref_column} → ref key is null`,
+    cross_column:`~F.expr("${p.expression}")`, custom_sql:`~F.expr("${p.expression}")`,
+    duplicate_rows:`F.count("*").over(Window.partitionBy(F.xxhash64(*all_columns))) > 1`,
+    freshness:`hours_since(max(${c})) <= ${p.sla_hours}`,
+    row_count_min:`df.count() >= ${p.min}`,
+    volume_change:`abs(rows - avg(last ${p.lookback_runs} runs)) / avg <= ${p.max_change_pct}%`,
+    schema_drift:`set(df.columns) == set(expected_columns)`,
+    data_type:`F.col("${c}").cast("${p.type}").isNull()`,
+    recon_count:`abs(df.count() - spark.table("${p.source_table}").count()) <= ${p.tolerance}`,
+  })[r.check_type] + `\n\n# row fails when the expression is True\n# rule ${r.rule_id}, severity ${r.severity}, threshold ${r.threshold_pct}%`;
+}
+
+function ruleForm(id){
+  const r = id ? S.rules.find(x=>x.rule_id===id) : {rule_id:"", dataset_id: S.rulesDs!=="ALL"?S.rulesDs:"sales_orders", column_name:"", check_type:"not_null", params:{}, threshold_pct:99, severity:"Warning", description:"", dimension:"Completeness"};
+  S.form = JSON.parse(JSON.stringify(r)); S.form._new = !id;
+  drawRuleForm();
+}
+function drawRuleForm(){
+  const f = S.form, ck = CHECKS[f.check_type];
+  const cols = (DATA.profile[S.datasets.find(d=>d.dataset_id===f.dataset_id)?.table_name]?.columns || []).map(c=>c.column);
+  openDrawer(`<header><h2>${f._new?"New rule":"Edit rule "+f.rule_id}</h2><button class="x" data-close>×</button></header>
+  <div class="body">
+    <div class="row2"><div class="field"><label>Dataset</label><select data-f="dataset_id">${S.datasets.map(d=>`<option ${f.dataset_id===d.dataset_id?"selected":""}>${d.dataset_id}</option>`).join("")}</select></div>
+    <div class="field"><label>Check type</label><select data-f="check_type">${Object.entries(CHECKS).map(([k,v])=>`<option value="${k}" ${f.check_type===k?"selected":""}>${v.label}</option>`).join("")}</select></div></div>
+    ${ck.nocol ? "" : `<div class="field"><label>Column</label><select data-f="column_name"><option value="">Choose a column…</option>${cols.map(c=>`<option ${f.column_name===c?"selected":""}>${c}</option>`).join("")}</select></div>`}
+    ${ck.params.map(p => `<div class="field"><label>${p.l}</label><input data-p="${p.k}" ${p.num?'type="number" step="any"':""} placeholder="${esc(p.ph||"")}" value="${esc(p.list ? (f.params[p.k]||[]).join(", ") : (f.params[p.k] ?? ""))}"></div>`).join("")}
+    <div class="row2">
+      <div class="field"><label>Severity</label><select data-f="severity">${["Critical","Warning","Info"].map(s=>`<option ${f.severity===s?"selected":""}>${s}</option>`).join("")}</select><div class="hint">Critical failures stop promotion to Gold.</div></div>
+      <div class="field"><label>Pass threshold %</label><input data-f="threshold_pct" type="number" min="0" max="100" step="0.1" value="${f.threshold_pct}" ${ck.table?"disabled":""}><div class="hint">${ck.table?"Table checks are pass / fail.":"Rule passes when at least this share of rows pass."}</div></div>
+    </div>
+    <div class="field"><label>Description</label><input data-f="description" value="${esc(f.description)}" placeholder="What the business expects"></div>
+    <div class="field"><label>DQ dimension</label><input value="${ck.dim}" disabled></div>
+    <div class="field"><label>Stored as (dq_rule.params_json)</label><pre class="json" id="pjson">${esc(JSON.stringify(readParams(),null,1))}</pre></div>
+    <div id="formErr" style="color:var(--bad);font-size:12px"></div>
+  </div>
+  <footer>${f._new?"":`<button class="btn" data-delrule="${f.rule_id}" style="margin-right:auto;color:var(--bad)">Delete</button>`}<button class="btn" data-close>Cancel</button><button class="btn pri" data-saverule>Save rule</button></footer>`);
+}
+function readParams(){
+  const f = S.form, ck = CHECKS[f.check_type], out = {};
+  ck.params.forEach(p => { const v = f.params[p.k]; if (v===undefined || v==="" || v===null) return; out[p.k] = p.num ? Number(v) : p.list ? (Array.isArray(v)?v:String(v).split(",").map(s=>s.trim()).filter(Boolean)) : v; });
+  return out;
+}
+function saveRule(){
+  const f = S.form, ck = CHECKS[f.check_type];
+  const err = m => { $("#formErr").textContent = m; };
+  if (!ck.nocol && !f.column_name) return err("Choose a column.");
+  for (const p of ck.params) if (p.k!=="max" && p.k!=="min" && (f.params[p.k]===undefined || f.params[p.k]==="")) return err(`Enter ${p.l.toLowerCase()}.`);
+  if (f.check_type==="regex") { try { new RegExp(f.params.pattern); } catch(e){ return err("Pattern is not a valid regular expression."); } }
+  const params = readParams();
+  const prefix = {sales_customers:"CUS",sales_products:"PRD",sales_orders:"ORD"}[f.dataset_id] || "RUL";
+  if (f._new) {
+    const n = Math.max(0,...S.rules.filter(r=>r.rule_id.startsWith(prefix)).map(r=>+r.rule_id.split("-")[1])) + 1;
+    f.rule_id = `${prefix}-${String(n).padStart(3,"0")}`;
+  }
+  const rule = {rule_id:f.rule_id, dataset_id:f.dataset_id, column_name: ck.nocol?null:f.column_name, dimension:ck.dim, check_type:f.check_type,
+    params, params_json: JSON.stringify(params), threshold_pct: ck.table?100:Number(f.threshold_pct), severity:f.severity,
+    description: f.description || `${ck.label}${f.column_name?" on "+f.column_name:""}`, is_active:true};
+  const i = S.rules.findIndex(r=>r.rule_id===rule.rule_id);
+  if (i>=0) { const changedLogic = S.rules[i].check_type!==rule.check_type || S.rules[i].column_name!==rule.column_name || S.rules[i].params_json!==rule.params_json; S.rules[i] = {...S.rules[i], ...rule}; if (changedLogic) delete S.results[rule.rule_id]; }
+  else S.rules.push(rule);
+  closeDrawer(); render(); toast(`${rule.rule_id} saved${S.results[rule.rule_id]?"":" · runs on next execution"}`);
+}
+
+// onboarding wizard
+const LAKE_TABLES = {lh_sales:["sales_customers","sales_products","sales_orders","sales_returns","sales_targets"], lh_finance:["gl_journal","ap_invoices","ar_receipts"]};
+const EXTRA_PROFILE = {
+  sales_returns:{rows:412, columns:[{column:"return_id",null_pct:0,distinct:412,min:"R00001",max:"R00412"},{column:"order_id",null_pct:0.73,distinct:398,min:"SO100013",max:"SO107988"},{column:"return_date",null_pct:0,distinct:150,min:"2026-05-30",max:"2026-11-18"},{column:"reason_code",null_pct:2.18,distinct:7,min:"DMG",max:"WRG"},{column:"refund_amount",null_pct:0,distinct:405,min:"-120.0",max:"148250.0"},{column:"load_ts",null_pct:0,distinct:1,min:"",max:""}]},
+  sales_targets:{rows:96, columns:[{column:"region",null_pct:0,distinct:8,min:"DL",max:"WB"},{column:"month",null_pct:0,distinct:12,min:"2026-01",max:"2026-12"},{column:"target_amount",null_pct:0,distinct:96,min:"1200000",max:"9800000"},{column:"load_ts",null_pct:0,distinct:1,min:"",max:""}]},
+  gl_journal:{rows:152340, columns:[{column:"journal_id",null_pct:0,distinct:152340,min:"",max:""},{column:"account_code",null_pct:0.02,distinct:410,min:"",max:""},{column:"amount",null_pct:0,distinct:98000,min:"",max:""},{column:"posting_date",null_pct:0,distinct:320,min:"",max:""},{column:"load_ts",null_pct:0,distinct:1,min:"",max:""}]},
+  ap_invoices:{rows:21880, columns:[{column:"invoice_id",null_pct:0,distinct:21880,min:"",max:""},{column:"vendor_gstin",null_pct:4.1,distinct:900,min:"",max:""},{column:"invoice_amount",null_pct:0,distinct:20000,min:"",max:""},{column:"load_ts",null_pct:0,distinct:1,min:"",max:""}]},
+  ar_receipts:{rows:18420, columns:[{column:"receipt_id",null_pct:0,distinct:18420,min:"",max:""},{column:"customer_id",null_pct:0.4,distinct:560,min:"",max:""},{column:"amount",null_pct:0,distinct:17000,min:"",max:""},{column:"load_ts",null_pct:0,distinct:1,min:"",max:""}]},
+};
+function suggestRules(table, prof){
+  const out = [];
+  prof.columns.forEach((c,i) => {
+    if (i===0 && c.distinct===prof.rows) { out.push({check_type:"not_null",column_name:c.column,severity:"Critical",why:"Looks like the primary key (all values distinct)"}); out.push({check_type:"unique",column_name:c.column,severity:"Critical",why:"All values distinct today"}); return; }
+    if (c.column.endsWith("_id") && c.null_pct>0) out.push({check_type:"not_null",column_name:c.column,severity:"Critical",why:`${c.null_pct}% nulls found`});
+    if (c.column.includes("gstin")) out.push({check_type:"regex",column_name:c.column,severity:"Warning",params:{pattern:"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$"},why:"GSTIN column detected"});
+    if (/amount|price/.test(c.column)) out.push({check_type:"range",column_name:c.column,severity:"Warning",params:{min:0},why: Number(c.min)<0 ? `Negative values found (min ${c.min})` : "Amounts should not be negative"});
+    if (c.distinct>1 && c.distinct<=12 && !/month|region/.test(c.column) ) out.push({check_type:"allowed_values",column_name:c.column,severity:"Warning",params:{values:[]},why:`Only ${c.distinct} distinct values – confirm the list`});
+    if (c.column==="order_id" && table!=="sales_orders") out.push({check_type:"foreign_key",column_name:c.column,severity:"Critical",params:{ref_table:"sales_orders",ref_column:"order_id"},why:"Matches key of sales_orders"});
+    if (c.column==="load_ts") out.push({check_type:"freshness",column_name:c.column,severity:"Critical",params:{sla_hours:24},why:"Load timestamp column"});
+  });
+  out.push({check_type:"row_count_min",column_name:null,severity:"Critical",params:{min:Math.max(1,Math.floor(prof.rows*0.5))},why:`Today ${prof.rows.toLocaleString()} rows`});
+  return out.map(s=>({...s, on: !(s.check_type==="allowed_values")}));
+}
+function onboard(step=1){
+  S.ob ??= {lake:"lh_sales", table:"sales_returns", owner:"returns.owner@example.com", sla:24, layer:"Silver"};
+  const o = S.ob; const taken = new Set(S.datasets.map(d=>d.table_name));
+  const prof = DATA.profile[o.table] || EXTRA_PROFILE[o.table];
+  const stepper = `<div class="steps">${["Choose table","Profile","Suggested rules"].map((s,i)=>`<div class="${i+1===step?"on":i+1<step?"done":""}">${i+1}. ${s}</div>`).join("")}</div>`;
+  let body = "", foot = "";
+  if (step===1) {
+    body = `<div class="field"><label>Lakehouse</label><select data-ob="lake">${Object.keys(LAKE_TABLES).map(l=>`<option ${o.lake===l?"selected":""}>${l}</option>`).join("")}</select></div>
+      <div class="field"><label>Table</label><select data-ob="table">${LAKE_TABLES[o.lake].map(t=>`<option ${o.table===t?"selected":""} ${taken.has(t)?"disabled":""}>${t}${taken.has(t)?" (monitored)":""}</option>`).join("")}</select></div>
+      <div class="row2"><div class="field"><label>Layer</label><select data-ob="layer">${["Bronze","Silver","Gold"].map(l=>`<option ${o.layer===l?"selected":""}>${l}</option>`).join("")}</select></div><div class="field"><label>Freshness SLA (hours)</label><input data-ob="sla" type="number" value="${o.sla}"></div></div>
+      <div class="field"><label>Data owner (alerts)</label><input data-ob="owner" value="${esc(o.owner)}"></div>`;
+    foot = `<button class="btn" data-close>Cancel</button><button class="btn pri" data-obnext="2" ${taken.has(o.table)?"disabled":""}>Profile table</button>`;
+  } else if (step===2) {
+    body = `<div class="sub" style="margin-bottom:10px">Profiled ${prof.rows.toLocaleString()} rows with <span class="mono">nb_dq_profile</span>.</div>
+      <table><thead><tr><th>Column</th><th>Null %</th><th>Distinct</th><th>Min</th><th>Max</th></tr></thead><tbody>
+      ${prof.columns.map(c=>`<tr><td class="mono">${c.column}</td><td style="color:${c.null_pct>0?"var(--warn)":"inherit"}">${c.null_pct}%</td><td>${Number(c.distinct).toLocaleString()}</td><td class="mono muted">${esc(String(c.min??"").slice(0,19))}</td><td class="mono muted">${esc(String(c.max??"").slice(0,19))}</td></tr>`).join("")}</tbody></table>`;
+    foot = `<button class="btn" data-obnext="1">Back</button><button class="btn pri" data-obnext="3">Suggest rules</button>`;
+  } else {
+    o.sugg ??= suggestRules(o.table, prof);
+    body = `<div class="sub" style="margin-bottom:10px">Rules suggested from the profile. Untick any you don't want; you can edit them later.</div>
+      <table><thead><tr><th></th><th>Check</th><th>Column</th><th>Severity</th><th>Why</th></tr></thead><tbody>
+      ${o.sugg.map((s,i)=>`<tr><td><input type="checkbox" data-sugg="${i}" ${s.on?"checked":""} aria-label="Use suggestion"></td><td>${CHECKS[s.check_type].label}</td><td class="mono">${s.column_name??"—"}</td><td>${badge(s.severity)}</td><td class="muted" style="font-size:12px">${esc(s.why)}</td></tr>`).join("")}</tbody></table>`;
+    foot = `<button class="btn" data-obnext="2">Back</button><button class="btn pri" data-obsave>Add dataset with ${o.sugg.filter(s=>s.on).length} rules</button>`;
+  }
+  openDrawer(`<header><h2>Onboard dataset</h2><button class="x" data-close>×</button></header><div class="body">${stepper}${body}</div><footer>${foot}</footer>`);
+  S.obStep = step;
+}
+function obSave(){
+  const o = S.ob, prof = DATA.profile[o.table] || EXTRA_PROFILE[o.table];
+  const pk = prof.columns[0].column;
+  S.datasets.push({dataset_id:o.table, table_name:o.table, layer:o.layer, primary_key:pk, owner_email:o.owner, sla_hours:+o.sla, is_active:true, lakehouse:o.lake, rows:prof.rows});
+  DATA.profile[o.table] = prof;
+  const prefix = o.table.replace(/^sales_/,"").slice(0,3).toUpperCase();
+  o.sugg.filter(s=>s.on).forEach((s,i) => {
+    const ck = CHECKS[s.check_type];
+    S.rules.push({rule_id:`${prefix}-${String(i+1).padStart(3,"0")}`, dataset_id:o.table, column_name:s.column_name, dimension:ck.dim, check_type:s.check_type,
+      params:s.params||{}, params_json:JSON.stringify(s.params||{}), threshold_pct: ck.table?100:(s.severity==="Critical"?100:99), severity:s.severity, description:s.why ? `${ck.label}${s.column_name?" – "+s.column_name:""}` : ck.label, is_active:true});
+  });
+  S.lastRun[o.table] = null; S.history[o.table] = [];
+  const name = o.table; S.ob = null; closeDrawer(); S.view="datasets"; render();
+  toast(`${name} onboarded · run checks to get its first score`);
+  S.runSel = {...(S.runSel||{}), [name]:true};
+}
+
+function profileDrawer(dsId){
+  const d = S.datasets.find(x=>x.dataset_id===dsId), prof = DATA.profile[d.table_name];
+  openDrawer(`<header><h2>Profile · ${d.table_name}</h2><button class="x" data-close>×</button></header><div class="body">
+  <div class="sub" style="margin-bottom:10px">${prof.rows.toLocaleString()} rows · ${prof.columns.length} columns</div>
+  <table><thead><tr><th>Column</th><th>Null %</th><th>Distinct</th><th>Min</th><th>Max</th></tr></thead><tbody>
+  ${prof.columns.map(c=>`<tr><td class="mono">${c.column}</td><td style="color:${c.null_pct>0?"var(--warn)":"inherit"}">${c.null_pct}%</td><td>${Number(c.distinct).toLocaleString()}</td><td class="mono muted">${esc(String(c.min??"").slice(0,19))}</td><td class="mono muted">${esc(String(c.max??"").slice(0,19))}</td></tr>`).join("")}</tbody></table></div>
+  <footer><button class="btn" data-close>Close</button></footer>`);
+}
+
+// ---------------- run simulation ----------------
+let running = false;
+function simulateResultsFor(dsId){
+  // new / changed rules get a deterministic simulated outcome (prototype only)
+  const d = S.datasets.find(x=>x.dataset_id===dsId);
+  S.rules.filter(r=>r.dataset_id===dsId && r.is_active && !S.results[r.rule_id]).forEach(r => {
+    const rand = rng(seedOf(r.rule_id + r.params_json + (r.column_name||"")));
+    if (TABLE_TYPES.includes(r.check_type)) {
+      const ok = r.check_type!=="freshness" || (r.params.sla_hours||24) >= 6;
+      S.results[r.rule_id] = {checked:d.rows, failed:0, metric:null, detail: ok ? "check passed" : "last load 7.5 h ago", passedTable: ok, samples:[]};
+    } else {
+      const f = rand() < 0.45 ? 0 : Math.round(d.rows * rand() * 0.01);
+      S.results[r.rule_id] = {checked:d.rows, failed:f, metric:f, detail:"", samples:[]};
+    }
+  });
+  // records marked fixed → fewer failures on re-run
+  Object.entries(S.fixedPending).forEach(([rid,n]) => {
+    const r = S.rules.find(x=>x.rule_id===rid);
+    if (r?.dataset_id===dsId && S.results[rid]) { S.results[rid].failed = Math.max(0, S.results[rid].failed - n); S.qcount[rid] = Math.max(0,(S.qcount[rid]||0)-n);
+      S.quarantine = S.quarantine.filter(q => !(q.rule_id===rid && q.status==="Fixed")); delete S.fixedPending[rid]; }
+  });
+}
+async function runDatasets(ids){
+  if (running) return toast("A run is already in progress");
+  if (!ids.length) return toast("Select at least one dataset");
+  running = true;
+  if (S.view !== "run") go("run");
+  const LOG = { get el(){ return $("#runLog"); } };
+  const setProg = v => { S.runProg = v; const el = $("#runProg"); if (el) el.style.width = v; };
+  S.runLogHtml = "";
+  const failCrit = $("#optCrit")?.checked ?? true;
+  const line = (t,c="") => { S.runLogHtml += `<span class="${c}">${esc(t)}</span>\n`; const el = LOG.el; if (el) { el.innerHTML = S.runLogHtml; el.scrollTop = el.scrollHeight; } };
+  const wait = ms => new Promise(r=>setTimeout(r,ms));
+  line(`POST /v1/workspaces/dq-demo/items/nb_dq_engine/jobs/instances?jobType=RunNotebook`, "dim");
+  let k = 0, total = ids.length*4;
+  for (const id of ids) {
+    const d = S.datasets.find(x=>x.dataset_id===id);
+    const n = S.rules.filter(r=>r.dataset_id===id && r.is_active).length;
+    line(`▶ ${id}: job accepted (dataset_id="${id}", fail_on_critical=${failCrit})`); await wait(450); setProg((++k/total*100)+"%");
+    line(`  reading ${d.lakehouse}.${d.table_name} (${d.rows.toLocaleString()} rows)…`, "dim"); await wait(500); setProg((++k/total*100)+"%");
+    line(`  evaluating ${n} rules in one pass…`, "dim"); await wait(650); simulateResultsFor(id); setProg((++k/total*100)+"%");
+    const e = dsEval(id);
+    line(`  writing dq_run, dq_result, dq_quarantine (${e.quarantined.toLocaleString()} failing rows)`, "dim"); await wait(400); setProg((++k/total*100)+"%");
+    S.lastRun[id] = new Date();
+    S.history[id] = [...(S.history[id]||[]), {t:new Date(), score:e.score}].slice(-14);
+    const cls = e.status==="Passed"?"ok":e.status==="Warning"?"wa":"er";
+    line(`  ${e.status.toUpperCase()}  score ${fmt(e.score,2)}  ${e.crit.length?"critical: "+e.crit.map(x=>x.r.rule_id).join(", "):"no critical failures"}`, cls);
+    if (e.crit.length && failCrit) line(`  ✕ job marked Failed → pipeline gate stops promotion; alert sent to ${d.owner_email}`, "er");
+    else line(`  ✓ job Succeeded → pipeline continues to Gold`, "ok");
+  }
+  line(`\nDone. ${ids.length} dataset(s) checked.`, "ok");
+  running = false;
+  renderShell();
+  // refresh tables in run view without wiping the log
+  render();
+  toast("Run complete · results updated");
+}
+
+// ---------------- events ----------------
+document.addEventListener("click", ev => {
+  const t = ev.target.closest("button, [data-openres], [data-openrule], input[type=checkbox]"); if (!t) return;
+  const ds = t.dataset;
+  if (t.matches("[data-close]") ) return closeDrawer();
+  if (ds.act === "onboard") { onboard(1); return; }
+  if (ds.go) return go(ds.go);
+  if (ds.act === "runall") return runDatasets(S.datasets.map(d=>d.dataset_id));
+  if (ds.act === "runsel") return runDatasets(Object.entries(S.runSel||{}).filter(([,v])=>v).map(([k])=>k));
+  if (ds.act === "rundsres") return runDatasets([S.resultsDs]);
+  if (ds.act === "pbi") return toast("Opens the Power BI DQ report (Direct Lake on lh_dq) in a new tab");
+  if (ds.act === "newrule") return ruleForm(null);
+  if (ds.act === "schedtoggle") { S.schedule.on = !S.schedule.on; return render(); }
+  if (ds.act === "savesched") { S.schedule.freq = $("#schFreq").value; S.schedule.time = $("#schTime").value; return toast(`Schedule saved: ${S.schedule.freq} at ${S.schedule.time} IST`); }
+  if (ds.act === "reprocess") {
+    const fixed = S.quarantine.filter(q=>q.status==="Fixed");
+    if (!fixed.length) return toast("Mark records as fixed first");
+    fixed.forEach(q => { S.fixedPending[q.rule_id] = (S.fixedPending[q.rule_id]||0) + 1; });
+    const dsIds = [...new Set(fixed.map(q=>q.dataset_id))];
+    return runDatasets(dsIds);
+  }
+  if (ds.openres) { S.resultsDs = ds.openres; return go("results"); }
+  if (ds.openrule) return ruleDetail(ds.openrule);
+  if (ds.rulesds) { S.rulesDs = ds.rulesds; return render(); }
+  if (ds.resds) { S.resultsDs = ds.resds; S.selRule=null; return render(); }
+  if (ds.toggle) { const r = S.rules.find(x=>x.rule_id===ds.toggle); r.is_active = !r.is_active; render(); return toast(`${r.rule_id} ${r.is_active?"activated":"deactivated"} · scores recalculated`); }
+  if (ds.editrule) return ruleForm(ds.editrule);
+  if (t.matches("[data-saverule]")) return saveRule();
+  if (ds.delrule) { S.rules = S.rules.filter(r=>r.rule_id!==ds.delrule); closeDrawer(); render(); return toast(`${ds.delrule} deleted`); }
+  if (ds.profile) return profileDrawer(ds.profile);
+  if (ds.obnext) { onboard(+ds.obnext); return; }
+  if (t.matches("[data-obsave]")) return obSave();
+  if (ds.sugg !== undefined) { S.ob.sugg[+ds.sugg].on = t.checked; return onboard(3); }
+  if (ds.runsel) { S.runSel[ds.runsel] = t.checked; return; }
+  if (ds.qfix || ds.qign || ds.qundo) { const id = +(ds.qfix||ds.qign||ds.qundo); const q = S.quarantine.find(x=>x.id===id); q.status = ds.qfix?"Fixed":ds.qign?"Ignored":"New"; return render(); }
+  if (ds.viewrec) { const q = S.quarantine.find(x=>x.id===+ds.viewrec);
+    return openDrawer(`<header><h2>${esc(q.record_key)} · ${q.rule_id}</h2><button class="x" data-close>×</button></header><div class="body"><div style="margin-bottom:10px">${badge(q.severity)} ${badge(q.status)}</div><p>${esc(q.failure_reason)}</p><pre class="json">${esc(JSON.stringify(JSON.parse(q.record_json),null,2))}</pre></div><footer><button class="btn" data-close>Close</button></footer>`); }
+  if (ds.qgo) { S.qRule = ds.qgo; const r=S.rules.find(x=>x.rule_id===ds.qgo); S.qDs = r.dataset_id; closeDrawer(); return go("quarantine"); }
+  if (ds.simfix) { const rid = ds.simfix; S.fixedPending[rid] = S.results[rid].failed; S.quarantine.filter(q=>q.rule_id===rid).forEach(q=>q.status="Fixed"); closeDrawer(); toast(`Source fixed for ${rid} · re-running`); return runDatasets([S.rules.find(r=>r.rule_id===rid).dataset_id]); }
+  if (ds.simreload) { const rid = ds.simreload; S.results[rid].passedTable = true; S.results[rid].detail = "last load 0.2 h ago (SLA 24 h)"; closeDrawer(); toast("Table reloaded · re-running checks"); return runDatasets([S.rules.find(r=>r.rule_id===rid).dataset_id]); }
+});
+document.addEventListener("change", ev => {
+  const t = ev.target, ds = t.dataset;
+  if (ds.f !== undefined) { const k = ds.f; S.form[k] = t.value; if (k==="check_type") { S.form.params = {}; S.form.dimension = CHECKS[t.value].dim; } if (k==="check_type"||k==="dataset_id") drawRuleForm(); else $("#pjson").textContent = JSON.stringify(readParams(),null,1); }
+  if (ds.ob !== undefined) { S.ob[ds.ob] = t.value; if (ds.ob==="lake") { S.ob.table = LAKE_TABLES[t.value].find(x=>!S.datasets.some(d=>d.table_name===x)); } if (ds.ob==="table"||ds.ob==="lake") S.ob.sugg = null; onboard(1); }
+  if (ds.qds !== undefined) { S.qDs = t.value; S.qRule = "ALL"; render(); }
+  if (ds.qrule !== undefined) { S.qRule = t.value; render(); }
+});
+document.addEventListener("input", ev => { const t = ev.target; if (t.dataset.p !== undefined) { S.form.params[t.dataset.p] = t.value; $("#pjson").textContent = JSON.stringify(readParams(),null,1); } if (t.dataset.f==="threshold_pct"||t.dataset.f==="description") S.form[t.dataset.f]=t.value; });
+$("#scrim").addEventListener("click", closeDrawer);
+document.addEventListener("keydown", e => { if (e.key==="Escape") closeDrawer(); });
+window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (VIEWS.some(([k])=>k===v) && v!==S.view) { S.view=v; render(); } });
+
+// guard: datasets with no run yet
+const _dsEval = dsEval;
+const _ago = ago;
+ago = t => t ? _ago(t) : "never";
+const h0 = location.hash.slice(1); if (VIEWS.some(([k])=>k===h0)) S.view = h0;
+render();
+setInterval(renderShell, 60000);
+</script>
+</body>
+</html>

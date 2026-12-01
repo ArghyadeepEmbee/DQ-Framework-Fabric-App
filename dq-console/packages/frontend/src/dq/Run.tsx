@@ -1,0 +1,95 @@
+import { useEffect, useRef, useState } from 'react';
+import { runAndWait } from './api';
+import { useDq } from './store';
+import { ErrorCard, Loading, StatusBadge, ago, fmt, scoreColor } from './ui';
+
+export function RunView() {
+  const d = useDq();
+  const active = d.datasets.filter((x) => x.is_active);
+  const [sel, setSel] = useState<Record<string, boolean>>({});
+  const [loadDate, setLoadDate] = useState('');
+  const [failOnCrit, setFailOnCrit] = useState(false);
+  const [log, setLog] = useState<string[]>([]);
+  const [progress, setProgress] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const logRef = useRef<HTMLDivElement>(null);
+  const picked = active.filter((x) => sel[x.dataset_id] ?? true);
+
+  const add = (m: string) => setLog((l) => [...l, `${new Date().toLocaleTimeString('en-GB')}  ${m}`]);
+  useEffect(() => { if (logRef.current) logRef.current.scrollTop = 1e9; }, [log]);
+
+  const start = async () => {
+    if (busy) return;
+    setBusy(true); setLog([]); setProgress(5);
+    try {
+      if (picked.length === active.length) {
+        add(`Starting pl_dq_master (all ${active.length} datasets${loadDate ? `, load date ${loadDate}` : ''})…`);
+        const j = await runAndWait('pl_dq_master', loadDate ? { load_date: loadDate } : {}, (s) => add(`pl_dq_master: ${s}`), 15000);
+        add(`pl_dq_master ${j.status}${j.failureMessage ? ` — ${j.failureMessage}` : ''}`);
+      } else {
+        let i = 0;
+        for (const ds of picked) {
+          add(`Starting nb_dq_engine for ${ds.dataset_id}…`);
+          const filter = loadDate && ds.load_date_column ? `${ds.load_date_column} = '${loadDate}'` : '';
+          const j = await runAndWait('nb_dq_engine', {
+            dataset_id: ds.dataset_id, pipeline_run_id: 'dq-console', load_filter: filter, as_of_ts: loadDate ? `${loadDate} 09:00:00` : '',
+            fail_on_critical: failOnCrit ? 'true' : 'false',
+          }, (s) => add(`${ds.dataset_id}: ${s}`), 8000);
+          add(`${ds.dataset_id} ${j.status}${j.failureMessage ? ` — ${j.failureMessage}` : ''}`);
+          setProgress(Math.round((++i / picked.length) * 100));
+        }
+        add('Rebuild the reporting tables with "Run all" to refresh this console.');
+      }
+      setProgress(100);
+      await d.reload();
+    } catch (e) { add(`Error: ${(e as Error).message}`); }
+    setBusy(false);
+  };
+
+  useEffect(() => {
+    const h = (ev: Event) => { if ((ev as CustomEvent).detail.name === 'runsel') void start(); };
+    window.addEventListener('dq-act', h);
+    return () => window.removeEventListener('dq-act', h);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (d.loading && !d.datasets.length) return <Loading what="datasets" />;
+  if (d.error) return <ErrorCard error={d.error} onRetry={() => void d.reload()} />;
+
+  const history = d.scores.slice(0, 8);
+  return (
+    <div className="grid g2">
+      <div className="card"><h3>Run checks now</h3>
+        <div className="sub" style={{ marginBottom: 10 }}>Selecting every dataset starts <span className="mono">pl_dq_master</span> (config sync, checks, reporting rebuild). A single dataset starts <span className="mono">nb_dq_engine</span> for it.</div>
+        <table><thead><tr><th /><th>Dataset</th><th>Active rules</th><th>Last run</th><th>Status</th></tr></thead>
+          <tbody>
+            {active.map((x) => { const e = d.evalDs(x.dataset_id); return (
+              <tr key={x.dataset_id}>
+                <td><input type="checkbox" checked={sel[x.dataset_id] ?? true} onChange={(c) => setSel({ ...sel, [x.dataset_id]: c.target.checked })} aria-label={`Select ${x.dataset_id}`} /></td>
+                <td><b>{x.table_name}</b></td><td>{d.rules.filter((r) => r.dataset_id === x.dataset_id && r.is_active).length}</td>
+                <td className="muted">{ago(e.latest?.run_date)}</td><td><StatusBadge s={e.status} /></td>
+              </tr>); })}
+          </tbody></table>
+        <div style={{ display: 'flex', gap: 16, marginTop: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+          <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>Load date <input type="date" value={loadDate} onChange={(e) => setLoadDate(e.target.value)} /></label>
+          <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={failOnCrit} onChange={(e) => setFailOnCrit(e.target.checked)} /> Fail the job on Critical failures</label>
+          <button className="btn pri" disabled={busy || !picked.length} onClick={() => void start()}>{busy ? 'Running…' : 'Run selected'}</button>
+        </div>
+        <div className="progress"><i style={{ width: `${progress}%` }} /></div>
+        <div className="log" ref={logRef}>{log.length ? log.map((l, i) => <div key={i}>{l}</div>) : <span className="dim">Job output appears here. Select datasets and click “Run selected”.</span>}</div>
+      </div>
+      <div>
+        <div className="card"><h3>Schedule</h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}><span className="switch on" aria-hidden /><span>Scheduled run is on</span></div>
+          <div className="facts"><span>Pipeline</span><b className="mono">pl_dq_orchestrator</b><span>Repeat</span><b>Daily</b><span>Time</span><b>11:30 (India Standard Time)</b>
+            <span>Does</span><b>Gate pipeline for the day, then master checks and reporting</b></div>
+          <div className="hint" style={{ marginTop: 10 }}>The schedule is managed in Fabric (pipeline → Schedule). Editing it from here comes after Run is proven.</div>
+        </div>
+        <div className="card" style={{ marginTop: 16 }}><h3>Run history</h3>
+          <table><thead><tr><th>When</th><th>Dataset</th><th>Score</th><th>Status</th></tr></thead>
+            <tbody>{history.map((s) => <tr key={s.run_id}><td className="muted">{s.run_date}</td><td>{s.dataset_id}</td><td><b style={{ color: scoreColor(s.dq_score) }}>{fmt(s.dq_score, 2)}</b></td><td><StatusBadge s={s.status} /></td></tr>)}
+              {!history.length && <tr><td colSpan={4} className="empty">No runs yet.</td></tr>}</tbody></table>
+        </div>
+      </div>
+    </div>
+  );
+}

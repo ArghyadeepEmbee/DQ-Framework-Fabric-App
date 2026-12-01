@@ -1,0 +1,19 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+coverage/
+# Logs and temp
+*.log
+logs/
+__pycache__/
+*.pyc
+.DS_Store
+# Local secrets / environment (never commit)
+.env
+.env.*
+*.local
+local.settings.json
+rayfin/.env*
+rayfin/.temp/
