@@ -1,4 +1,4 @@
-// The 17 check types of the engine (dq_check_catalogue) with the parameter names nb_dq_lib actually reads.
+// The 18 check types of the engine (dq_check_catalogue) with the parameter names nb_dq_lib actually reads.
 // The prototype had 15 types and different parameter names; the engine is the source of truth.
 export type Param = { k: string; l: string; ph?: string; num?: boolean; list?: boolean; json?: boolean; optional?: boolean; options?: string[] };
 export type Check = { label: string; dim: string; params: Param[]; table?: boolean; nocol?: boolean; threshold: number; severity: string; code: (c: string, p: Record<string, unknown>) => string };
