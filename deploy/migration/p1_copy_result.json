@@ -1,0 +1,32 @@
+{
+  "lh_sales.bronze.orders": {
+    "from": "bronze_sales_orders",
+    "source": 25825,
+    "copy": 25825,
+    "schema_equal": true
+  },
+  "lh_sales.silver.orders": {
+    "from": "silver_sales_orders",
+    "source": 25113,
+    "copy": 25113,
+    "schema_equal": true
+  },
+  "lh_sales.gold.sales": {
+    "from": "fact_sales",
+    "source": 24963,
+    "copy": 24963,
+    "schema_equal": true
+  },
+  "lh_crm.gold.customers": {
+    "from": "dim_customer",
+    "source": 3000,
+    "copy": 3000,
+    "schema_equal": true
+  },
+  "lh_crm.ref.countries": {
+    "from": "ref_country",
+    "source": 10,
+    "copy": 10,
+    "schema_equal": true
+  }
+}
