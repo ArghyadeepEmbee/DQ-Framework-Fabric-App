@@ -57,9 +57,31 @@ export function RunView() {
     try {
       const date = loadDate || todayIst();
       add(`Starting ${title} (${target})${withDate ? ` for load date ${date}` : ''}…`);
-      const j = await runAndWait(target, withDate ? { load_date: date } : {}, (s) => add(`${target}: ${s}`), 15000);
+      const j = await runAndWait(target, withDate ? { load_date: date } : loadDate ? { load_date: loadDate } : {}, (s) => add(`${target}: ${s}`), 15000);
+      await new Promise((r) => setTimeout(r, 6000)); // let the DQ Model pick up the rebuilt tables
       add(`${target} ${j.status}${j.failureMessage ? ` — ${j.failureMessage}` : ''}`);
       setProgress(100);
+      await d.reload();
+    } catch (e) { add(`Error: ${(e as Error).message}`); }
+    setBusy(false);
+  };
+
+  // the gate decision (PASS / BLOCK) for ONE ticked dataset, the same pipeline a client calls from their own pipeline
+  const runGate = async () => {
+    if (busy || picked.length !== 1) return;
+    const ds = picked[0];
+    if (!window.confirm(`Run the quality gate for ${ds.dataset_id}? If a Critical rule fails the gate BLOCKS and posts a message to Teams.`)) return;
+    setBusy(true); setLog([]); setProgress(5);
+    try {
+      const filter = loadDate && ds.load_date_column ? `${ds.load_date_column} = '${loadDate}'` : '';
+      add(`Starting the gate (pl_dq_gate) for ${ds.dataset_id}${filter ? ` where ${filter}` : ''}…`);
+      const j = await runAndWait('pl_dq_gate', { dataset_id: ds.dataset_id, load_filter: filter, as_of_ts: loadDate ? `${loadDate} 09:00:00` : '' }, (s) => add(`pl_dq_gate: ${s}`), 15000);
+      add(j.status === 'Completed' ? `Gate PASSED for ${ds.dataset_id}: no Critical rule failed.` : `Gate BLOCKED (${j.status}) — ${j.failureMessage}`);
+      add('Rebuilding the reporting tables (nb_dq_reporting)…');
+      const rb = await rebuildReports((s) => add(`nb_dq_reporting: ${s}`));
+      add(`nb_dq_reporting ${rb.status}`);
+      setProgress(100);
+      await new Promise((r) => setTimeout(r, 6000));
       await d.reload();
     } catch (e) { add(`Error: ${(e as Error).message}`); }
     setBusy(false);
@@ -76,14 +98,11 @@ export function RunView() {
 
   const history = d.scores.slice(0, 8);
   const PIPES = [
-    { target: 'pl_dq_orchestrator', label: 'Run full daily process', sub: 'Gate + checks + reports (what the 11:30 schedule runs)', pri: true, date: true,
-      tip: 'Runs pl_dq_orchestrator, the same thing the 11:30 schedule runs: first the sales gate pipeline (Bronze → Silver → Gold with DQ checks and Teams alerts), then the master pipeline (checks on every active dataset and the report rebuild). Takes about 25 minutes. Needs Bronze data for the load date.',
-      warn: 'This runs the full daily process: it rebuilds Silver and Gold for the load date and can post Teams alerts. It takes about 25 minutes. Continue?' },
-    { target: 'pl_dq_gate_demo', label: 'Run sales gate only', sub: 'Bronze → Silver → Gold with a quality check at each step', pri: false, date: true,
-      tip: 'Runs pl_dq_gate_demo only: checks Bronze, builds Silver, checks Silver, builds Gold, checks Gold. A Critical failure stops promotion to the next layer and posts to Teams. It does not check the other datasets and does not rebuild the reports.',
-      warn: 'This rebuilds Silver and Gold sales data for the load date and can post Teams alerts. Continue?' },
-    { target: 'pl_dq_master', label: 'Check all datasets + refresh reports', sub: 'Applies rule edits, checks every active dataset, rebuilds scores', pri: false, date: true,
-      tip: 'Runs pl_dq_master only: applies pending rule/dataset edits, runs the quality checks on every active dataset (any workspace), then rebuilds the score tables so Overview updates. It does not rebuild Silver/Gold.', warn: '' },
+    { target: 'pl_dq_orchestrator', label: 'Run full daily process', sub: 'What the 11:30 schedule runs: today’s checks on every dataset + reports', pri: true, date: true,
+      tip: 'Runs pl_dq_orchestrator, the same thing the 11:30 schedule runs. It uses the load date below (today, India time, if empty) and starts pl_dq_master: applies rule edits, checks every active dataset in any workspace (tables with a load-date column are checked for that day only), then rebuilds the score tables. It only reads and checks; it never changes your data.',
+      warn: '' },
+    { target: 'pl_dq_master', label: 'Check all datasets + refresh reports', sub: 'Same, but over the whole table (no load-date filter unless you pick one)', pri: false, date: false,
+      tip: 'Runs pl_dq_master directly: applies pending rule/dataset edits, checks every active dataset over all its rows (or only the load date below, if you pick one), then rebuilds the score tables so Overview updates.', warn: '' },
   ];
 
   return (
@@ -97,8 +116,13 @@ export function RunView() {
             <span className="muted" style={{ fontSize: 12 }}>{p.sub}</span>
           </div>
         ))}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 280 }}>
+          <button className="btn" disabled={busy || picked.length !== 1} onClick={() => void runGate()}
+            title="Runs pl_dq_gate for the ONE dataset ticked below: PASS if no Critical rule fails, BLOCK (and a Teams message) if one does. This is the same pipeline a client calls from their own pipeline before a step that must not run on bad data.">{busy ? 'Running…' : 'Run gate for one dataset'}</button>
+          <span className="muted" style={{ fontSize: 12 }}>PASS or BLOCK for the one dataset ticked below</span>
+        </div>
       </div>
-      <div className="hint" style={{ marginTop: 10 }}>Sample Bronze data ends on 27 Nov 2025, so the full process and the sales gate fail for later dates. Progress appears in the output box below.</div>
+      <div className="hint" style={{ marginTop: 10 }}>These only read and check your data; they never change it. Progress appears in the output box below.</div>
     </div>
     <div className="grid g2">
       <div className="card"><h3>Run checks on selected datasets</h3>
@@ -116,7 +140,7 @@ export function RunView() {
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>Load date <input type="date" value={loadDate} onChange={(e) => setLoadDate(e.target.value)} /></label>
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={failOnCrit} onChange={(e) => setFailOnCrit(e.target.checked)} /> Fail the job on Critical failures</label>
           <button className="btn pri" disabled={busy || !picked.length} onClick={() => void start()}
-            title="Runs only the quality checks on the ticked datasets (no Silver/Gold rebuild). All ticked = pl_dq_master; fewer = one engine run per dataset.">{busy ? 'Running…' : 'Run selected'}</button>
+            title="Runs only the quality checks on the ticked datasets. All ticked = pl_dq_master; fewer = one engine run per dataset.">{busy ? 'Running…' : 'Run selected'}</button>
         </div>
         <div className="progress"><i style={{ width: `${progress}%` }} /></div>
         <div className="log" ref={logRef}>{log.length ? log.map((l, i) => <div key={i}>{l}</div>) : <span className="dim">Job output appears here. Select datasets and click “Run selected”.</span>}</div>
@@ -125,7 +149,7 @@ export function RunView() {
         <div className="card"><h3>Schedule</h3>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}><span className="switch on" aria-hidden /><span>Scheduled run is on</span></div>
           <div className="facts"><span>Pipeline</span><b className="mono">pl_dq_orchestrator</b><span>Repeat</span><b>Daily</b><span>Time</span><b>11:30 (India Standard Time)</b>
-            <span>Does</span><b>Gate pipeline for the day, then master checks and reporting</b></div>
+            <span>Does</span><b>Checks on every dataset for the day, then the report rebuild</b></div>
           <div className="hint" style={{ marginTop: 10 }}>The schedule is managed in Fabric (pipeline → Schedule). Editing it from here comes after Run is proven.</div>
         </div>
         <div className="card" style={{ marginTop: 16 }}><h3>Run history</h3>

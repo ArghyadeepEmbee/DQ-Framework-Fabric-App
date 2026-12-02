@@ -1,0 +1,62 @@
+{
+  "properties": {
+    "description": "Universal quality gate for ONE dataset (any workspace, any lakehouse, any layer). Runs nb_dq_engine for dataset_id and ends with PASS (succeeds) or BLOCK (posts to Teams and fails the run). Call it from any pipeline before the step that must not run on bad data. load_filter (optional) restricts the check to one load, e.g. load_date = '2026-12-02'. The gate reads the dataset's rules from the registry, so nothing here is specific to a table.",
+    "parameters": {
+      "dataset_id": { "type": "string", "defaultValue": "" },
+      "load_filter": { "type": "string", "defaultValue": "" },
+      "as_of_ts": { "type": "string", "defaultValue": "" }
+    },
+    "activities": [
+      {
+        "name": "DQ check",
+        "type": "TridentNotebook",
+        "dependsOn": [],
+        "policy": { "timeout": "0.02:00:00", "retry": 0, "retryIntervalInSeconds": 30, "secureOutput": false, "secureInput": false },
+        "typeProperties": {
+          "notebookId": "__NB_ENGINE__",
+          "workspaceId": "__WS__",
+          "parameters": {
+            "dataset_id": { "value": { "value": "@pipeline().parameters.dataset_id", "type": "Expression" }, "type": "string" },
+            "pipeline_run_id": { "value": { "value": "@pipeline().RunId", "type": "Expression" }, "type": "string" },
+            "load_filter": { "value": { "value": "@pipeline().parameters.load_filter", "type": "Expression" }, "type": "string" },
+            "as_of_ts": { "value": { "value": "@pipeline().parameters.as_of_ts", "type": "Expression" }, "type": "string" },
+            "fail_on_critical": { "value": "false", "type": "string" }
+          }
+        }
+      },
+      {
+        "name": "Gate decision",
+        "type": "IfCondition",
+        "dependsOn": [ { "activity": "DQ check", "dependencyConditions": [ "Succeeded" ] } ],
+        "typeProperties": {
+          "expression": { "value": "@equals(json(activity('DQ check').output.result.exitValue).gate, 'PASS')", "type": "Expression" },
+          "ifTrueActivities": [],
+          "ifFalseActivities": [
+            {
+              "name": "Teams - gate blocked",
+              "type": "MicrosoftTeams",
+              "dependsOn": [],
+              "policy": { "timeout": "0.12:00:00", "retry": 0, "retryIntervalInSeconds": 30, "secureOutput": false, "secureInput": false },
+              "typeProperties": {
+                "operationType": "SendMessageInChannel",
+                "content": "<p>DQ gate BLOCKED: @{pipeline().parameters.dataset_id} @{pipeline().parameters.load_filter}. Critical rules failed: @{string(json(activity('DQ check').output.result.exitValue).critical_failed_rules)}. Pipeline run: @{pipeline().RunId}</p>",
+                "teamId": "027457fd-e9f7-4ed5-b421-908dbb5fc38e",
+                "channelId": "19:1WvmUwUNuDcw4Vc_RyY72sDViy6CZOXdg_q6yZFwVjs1@thread.tacv2"
+              },
+              "externalReferences": { "connection": "ffac86bd-22d0-4501-b0df-2c8c5d0b5af8" }
+            },
+            {
+              "name": "Stop - gate blocked",
+              "type": "Fail",
+              "dependsOn": [ { "activity": "Teams - gate blocked", "dependencyConditions": [ "Succeeded" ] } ],
+              "typeProperties": {
+                "message": { "value": "@concat('DQ gate blocked ', pipeline().parameters.dataset_id, '. Critical rules failed: ', string(json(activity('DQ check').output.result.exitValue).critical_failed_rules))", "type": "Expression" },
+                "errorCode": "DQ_GATE_BLOCKED"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

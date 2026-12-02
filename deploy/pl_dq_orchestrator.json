@@ -1,6 +1,6 @@
 {
   "properties": {
-    "description": "Daily entry point: runs pl_dq_gate_demo (Bronze -> Silver -> Gold with gates) for the load date, then pl_dq_master (config sync, checks on every dataset, reporting rebuild). The master step runs even when the gate blocks, so the dashboard shows the block; the run then ends as Failed. load_date empty = today (India time).",
+    "description": "Daily entry point (the 11:30 IST schedule): works out the load date (empty = today, India time) and runs pl_dq_master for it: config sync, checks on every active dataset (incremental tables are filtered to that load date), reporting rebuild. It never blocks; blocking is the job of pl_dq_gate, which a client pipeline calls for one dataset.",
     "parameters": {
       "load_date": {
         "type": "string",
@@ -26,49 +26,14 @@
         }
       },
       {
-        "name": "Run gate pipeline",
-        "description": "pl_dq_gate_demo for the load date. Ends Failed when a gate blocks - by design.",
+        "name": "Run master pipeline",
+        "description": "pl_dq_master: sync config, check every dataset, rebuild reporting.",
         "type": "InvokePipeline",
         "dependsOn": [
           {
             "activity": "Resolve load date",
             "dependencyConditions": [
               "Succeeded"
-            ]
-          }
-        ],
-        "policy": {
-          "timeout": "0.04:00:00",
-          "retry": 0,
-          "retryIntervalInSeconds": 30,
-          "secureOutput": false,
-          "secureInput": false
-        },
-        "typeProperties": {
-          "operationType": "InvokeFabricPipeline",
-          "pipelineId": "__PL_GATE__",
-          "workspaceId": "__WS__",
-          "waitOnCompletion": true,
-          "parameters": {
-            "load_date": {
-              "value": "@variables('run_date')",
-              "type": "Expression"
-            }
-          }
-        },
-        "externalReferences": {
-          "connection": "cc92de00-1ad9-4950-89e9-d3b82a14cf17"
-        }
-      },
-      {
-        "name": "Run master pipeline",
-        "description": "pl_dq_master: sync config, check every dataset, rebuild reporting. 'Completed' so it runs even if the gate pipeline failed.",
-        "type": "InvokePipeline",
-        "dependsOn": [
-          {
-            "activity": "Run gate pipeline",
-            "dependencyConditions": [
-              "Completed"
             ]
           }
         ],
@@ -93,32 +58,6 @@
         },
         "externalReferences": {
           "connection": "cc92de00-1ad9-4950-89e9-d3b82a14cf17"
-        }
-      },
-      {
-        "name": "Fail - gate blocked",
-        "description": "Marks the whole run Failed when the gate pipeline failed (after the master step has refreshed the dashboard).",
-        "type": "Fail",
-        "dependsOn": [
-          {
-            "activity": "Run gate pipeline",
-            "dependencyConditions": [
-              "Failed"
-            ]
-          },
-          {
-            "activity": "Run master pipeline",
-            "dependencyConditions": [
-              "Completed"
-            ]
-          }
-        ],
-        "typeProperties": {
-          "message": {
-            "value": "@concat('Gate pipeline did not pass for load_date ', variables('run_date'), '. Dashboard was refreshed. See pl_dq_gate_demo run for the blocked layer.')",
-            "type": "Expression"
-          },
-          "errorCode": "DQ_GATE_BLOCKED"
         }
       }
     ]
