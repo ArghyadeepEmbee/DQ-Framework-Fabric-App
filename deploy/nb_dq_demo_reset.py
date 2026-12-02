@@ -3,7 +3,9 @@
 import json
 from pyspark.sql import functions as F
 WS, RETAIL, MKT = "__WS__", "__RETAIL__", "__MKT__"
-SEV_W = {"Critical": 3, "Warning": 2, "Info": 1}
+import sempy.fabric as fab
+WS_NAME = fab.resolve_workspace_name(WS)   # the workspace that holds lh_retail / lh_marketing
+SEV_W ={"Critical": 3, "Warning": 2, "Info": 1}
 NOW = __import__("datetime").datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
 
 for t in ["dq_run", "dq_result", "dq_quarantine", "dq_profile", "dq_config_log", "dq_score_daily", "dq_dimension_daily",
@@ -21,7 +23,7 @@ OWNER = "owner@company.com"
 def ds(dataset_id, lakehouse, lh_id, table, domain, pk, load_col="", pii=""):
     return {"dataset_id": dataset_id, "lakehouse": lakehouse, "schema_name": "dbo", "table_name": table, "layer": "", "domain": domain,
             "primary_key": pk, "owner_email": OWNER, "sla_hours": 24, "load_date_column": load_col, "pii_columns": pii,
-            "is_active": True, "workspace_id": WS, "lakehouse_id": lh_id}
+            "is_active": True, "workspace_id": WS, "lakehouse_id": lh_id, "workspace_name": WS_NAME}
 datasets = [
     ds("lh_retail.customers", "lh_retail", RETAIL, "customers", "Retail", "customer_id", pii="email,phone"),
     ds("lh_retail.products", "lh_retail", RETAIL, "products", "Retail", "product_id"),

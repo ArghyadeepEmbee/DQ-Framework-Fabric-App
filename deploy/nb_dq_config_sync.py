@@ -25,13 +25,24 @@ spark.sql("""create table if not exists dq_config_log (log_ts timestamp, source 
 
 catalogue = {r.check_type: r.dimension for r in spark.table("dq_check_catalogue").collect()}
 dataset_ids = {r.dataset_id for r in spark.table("dq_dataset").collect()}
-for _c in ("workspace_id", "lakehouse_id"):          # v2: a dataset can live in another workspace
+for _c in ("workspace_id", "lakehouse_id", "workspace_name"):          # v2: a dataset can live in another workspace; workspace_name is for humans
     if _c not in spark.table("dq_dataset").columns: spark.sql(f"ALTER TABLE dq_dataset ADD COLUMNS ({_c} string)")
 existing_ds = {r.dataset_id: r.asDict() for r in spark.table("dq_dataset").collect()}
 def ids_for(e):
     """workspace_id / lakehouse_id of an edit; an edit that omits them keeps the dataset's current location."""
     old = existing_ds.get(e.get("dataset_id")) or {}
     return ((e.get("workspace_id") or old.get("workspace_id") or "").strip(), (e.get("lakehouse_id") or old.get("lakehouse_id") or "").strip())
+_wsn = {}
+def ws_name(wsid):
+    """Friendly workspace name for dq_dataset.workspace_name (the old row's value is kept if the lookup fails)."""
+    if not wsid: return None
+    if wsid not in _wsn:
+        try:
+            import sempy.fabric as _fab
+            _wsn[wsid] = _fab.resolve_workspace_name(wsid)
+        except Exception:
+            _wsn[wsid] = None
+    return _wsn[wsid]
 _rules0 = spark.table("dq_rule").collect()
 rule_version = {r.rule_id: (r.version or 0) for r in _rules0}
 rule_dataset = {r.rule_id: r.dataset_id for r in _rules0}
@@ -91,7 +102,8 @@ for e in last_valid(valid, "dataset_edit", "dataset_id"):
     rows.append({"dataset_id": e["dataset_id"].strip(), "lakehouse": e.get("lakehouse") or "lh_dq", "schema_name": e.get("schema_name") or "dbo",
                  "table_name": e["table_name"].strip(), "layer": e.get("layer"), "domain": e.get("domain"), "primary_key": e.get("primary_key"),
                  "owner_email": e.get("owner_email"), "sla_hours": e.get("sla_hours"), "load_date_column": e.get("load_date_column"),
-                 "pii_columns": e.get("pii_columns"), "is_active": bool(e.get("is_active")), "workspace_id": ids_for(e)[0] or None, "lakehouse_id": ids_for(e)[1] or None})
+                 "pii_columns": e.get("pii_columns"), "is_active": bool(e.get("is_active")), "workspace_id": ids_for(e)[0] or None, "lakehouse_id": ids_for(e)[1] or None,
+                 "workspace_name": ws_name(ids_for(e)[0]) or (existing_ds.get(e["dataset_id"].strip()) or {}).get("workspace_name")})
     note("dataset_edit", e, e["dataset_id"], "Applied", "")
     dataset_ids.add(e["dataset_id"].strip())
 if rows: upsert("dq_dataset", "dataset_id", rows)
