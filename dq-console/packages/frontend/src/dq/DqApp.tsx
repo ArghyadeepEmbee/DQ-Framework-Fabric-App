@@ -30,10 +30,10 @@ export function DqApp() {
     history.replaceState(null, '', `#${v}`);
     window.scrollTo(0, 0);
   }, []);
-  const toast = useCallback((m: string) => {
+  const toast = useCallback((m: string, ms = 3200) => {
     setToastMsg(m);
     window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToastMsg(''), 3200);
+    toastTimer.current = window.setTimeout(() => setToastMsg(''), ms);
   }, []);
   const openDrawer = useCallback((n: ReactNode) => setDrawer(n), []);
   const closeDrawer = useCallback(() => setDrawer(null), []);

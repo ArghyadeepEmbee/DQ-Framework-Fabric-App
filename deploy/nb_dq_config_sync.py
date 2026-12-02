@@ -1,4 +1,4 @@
-import json, struct, pyodbc
+import json, re, struct, pyodbc
 from datetime import datetime
 from pyspark.sql import functions as F
 from delta.tables import DeltaTable
@@ -32,7 +32,19 @@ def ids_for(e):
     """workspace_id / lakehouse_id of an edit; an edit that omits them keeps the dataset's current location."""
     old = existing_ds.get(e.get("dataset_id")) or {}
     return ((e.get("workspace_id") or old.get("workspace_id") or "").strip(), (e.get("lakehouse_id") or old.get("lakehouse_id") or "").strip())
-rule_version = {r.rule_id: (r.version or 0) for r in spark.table("dq_rule").collect()}
+_rules0 = spark.table("dq_rule").collect()
+rule_version = {r.rule_id: (r.version or 0) for r in _rules0}
+rule_dataset = {r.rule_id: r.dataset_id for r in _rules0}
+
+def next_rule_id(dataset_id):
+    """A new rule arrives from the app as NEW-<temp>. It gets the next free number of its dataset's prefix (R-BRZ-007),
+    counted from dq_rule plus ids handed out earlier in this run, so two new rules can never share an id."""
+    own = sorted(rid for rid, ds in rule_dataset.items() if ds == dataset_id)
+    prefix = re.sub(r"-\d+$", "", own[0]) if own else "R-USR"
+    nums = [int(x.rsplit("-", 1)[1]) for x in rule_dataset if x.startswith(prefix + "-") and x.rsplit("-", 1)[1].isdigit()]
+    new_id = f"{prefix}-{(max(nums) if nums else 0) + 1:03d}"
+    rule_dataset[new_id] = dataset_id
+    return new_id
 
 log, processed = [], {"dataset_edit": [], "rule_edit": [], "remediation_edit": []}
 def note(source, e, key, outcome, msg=""):
@@ -99,7 +111,9 @@ for e in read_pending("rule_edit"):
             if not isinstance(json.loads(e["params_json"]), dict): errs.append("params_json must be a JSON object")
         except Exception: errs.append("params_json is not valid JSON")
     if errs: note("rule_edit", e, e.get("rule_id") or "?", "Refused", "; ".join(errs))
-    else: valid.append(e)
+    else:
+        if e["rule_id"].strip().upper().startswith("NEW-"): e["rule_id"] = next_rule_id(e["dataset_id"])   # id is only spent on a valid rule
+        valid.append(e)
 rows = []
 for e in last_valid(valid, "rule_edit", "rule_id"):
     rid = e["rule_id"].strip()

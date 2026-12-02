@@ -149,6 +149,20 @@ export async function loadQuarantineCounts(): Promise<{ dataset_id: string; rule
   return rows.map((r) => ({ dataset_id: str(r['dq_quarantine[dataset_id]'] ?? r.dataset_id), rule_id: str(r['dq_quarantine[rule_id]'] ?? r.rule_id), n: num(r.n ?? r['[n]']) }));
 }
 
+export type ConfigLogRow = { ts: number; item_key: string; outcome: string; message: string };
+/** Latest rows of dq_config_log (what the sync did with each edit: Applied, Refused, Superseded). */
+export async function loadConfigLog(): Promise<ConfigLogRow[]> {
+  const rows = await dax(`EVALUATE TOPN(80, SELECTCOLUMNS(dq_config_log, "log_ts", dq_config_log[log_ts], "item_key", dq_config_log[item_key],
+    "outcome", dq_config_log[outcome], "message", dq_config_log[message]), [log_ts], DESC)`);
+  return rows.map((r) => {
+    const t = str(r.log_ts); // written in UTC without a zone suffix
+    return { ts: Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : `${t}Z`), item_key: str(r.item_key), outcome: str(r.outcome), message: str(r.message) };
+  });
+}
+
+/** Rebuilds dq_score_daily / dq_dimension_daily / dq_rule_coverage so Overview matches the newest runs. */
+export const rebuildReports = (onTick: (s: string) => void) => runAndWait('nb_dq_reporting', {}, onTick, 6000);
+
 // ---------------------------------------------------------------- edits (sqldb_dq_config, through the dqconfig connector)
 async function cfg() {
   return (await getRayfinClient()).connectors.dqconfig;

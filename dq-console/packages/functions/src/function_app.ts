@@ -23,6 +23,7 @@ const TARGETS: Record<string, { id: string; jobType: 'Pipeline' | 'RunNotebook';
   },
   nb_dq_profile: { id: '5fe519b3-3ad4-4ecd-8856-060f89909869', jobType: 'RunNotebook', params: ['dataset_id'] },
   nb_dq_config_sync: { id: '', jobType: 'RunNotebook', params: [] }, // id resolved by name below
+  nb_dq_reporting: { id: '', jobType: 'RunNotebook', params: [] }, // rebuilds the score tables after app-started runs
 };
 
 type Ctx = RayfinContext<Record<string, never>, AudienceType.Fabric | AudienceType.Storage>;

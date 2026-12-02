@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { runAndWait, saveRuleEdit, type Rule } from './api';
+import { loadConfigLog, runAndWait, saveRuleEdit, type Rule } from './api';
 import { CHECKS, DIMS, paramText, parseParams } from './catalog';
 import { useDq } from './store';
 import { Badge, ErrorCard, Loading, TABLE_TYPES } from './ui';
@@ -7,20 +7,28 @@ import { useEffect } from 'react';
 import { act } from './DqApp';
 
 /** Applies pending edits now: starts nb_dq_config_sync and waits for it. */
-export async function applyEditsNow(toast: (m: string) => void, reload: () => Promise<void>) {
-  toast('Applying edits…');
+export async function applyEditsNow(toast: (m: string, ms?: number) => void, reload: () => Promise<void>) {
+  toast('Applying edits…', 60000);
+  const since = Date.now() - 20000; // the sync stamps its log rows when it starts (UTC); allow for clock drift
   try {
     const j = await runAndWait('nb_dq_config_sync', {}, () => undefined, 6000);
-    toast(j.status === 'Completed' ? 'Edits applied. Refused edits are listed in dq_config_log.' : `Sync ${j.status}${j.failureMessage ? `: ${j.failureMessage}` : ''}`);
+    if (j.status !== 'Completed') { toast(`Sync ${j.status}${j.failureMessage ? `: ${j.failureMessage}` : ''}`, 10000); await reload(); return; }
+    await new Promise((r) => setTimeout(r, 6000)); // give the DQ Model a moment to pick up the new table versions
     await reload();
-  } catch (e) { toast(`Could not apply edits: ${(e as Error).message}`); }
+    const recent = (await loadConfigLog().catch(() => [])).filter((l) => l.ts >= since);
+    const refused = recent.filter((l) => l.outcome === 'Refused');
+    const applied = recent.filter((l) => l.outcome === 'Applied').length;
+    if (refused.length) toast(`Not applied: ${refused.map((l) => `${l.item_key} — ${l.message}`).join(' | ')}`, 14000);
+    else if (applied) toast(`${applied} edit${applied === 1 ? '' : 's'} applied.`, 4000);
+    else toast('Sync finished. If a change is not visible yet, wait a moment and reload.', 6000);
+  } catch (e) { toast(`Could not apply edits: ${(e as Error).message}`, 8000); }
 }
 
 let syncing = false;
 let syncAgain = false;
 let syncTimer: number | undefined;
 /** Runs the sync shortly after a save (debounced, never two at once) so edits reach dq_rule / dq_dataset without a second click. */
-export function autoSync(toast: (m: string) => void, reload: () => Promise<void>) {
+export function autoSync(toast: (m: string, ms?: number) => void, reload: () => Promise<void>) {
   window.clearTimeout(syncTimer);
   syncTimer = window.setTimeout(() => {
     if (syncing) { syncAgain = true; return; }
@@ -34,6 +42,8 @@ export function autoSync(toast: (m: string) => void, reload: () => Promise<void>
 export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFilter: (s: string) => void }) {
   const d = useDq();
   const [busy, setBusy] = useState('');
+  const [pend, setPend] = useState<Record<string, boolean>>({}); // rule_id -> value saved but not yet applied by the sync
+  const eff = (r: Rule) => pend[r.rule_id] ?? r.is_active;
   const list = d.rules.filter((r) => dsFilter === 'ALL' || r.dataset_id === dsFilter);
 
   const openForm = (r?: Rule) => d.openDrawer(<RuleForm initial={r} defaultDataset={dsFilter !== 'ALL' ? dsFilter : d.datasets[0]?.dataset_id ?? ''} />);
@@ -51,9 +61,12 @@ export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFi
   const toggle = async (r: Rule) => {
     setBusy(r.rule_id);
     try {
-      await saveRuleEdit({ ...r, is_active: !r.is_active }); // complete row: the sync replaces the whole rule
-      d.toast(`${r.rule_id} ${r.is_active ? 'retire' : 'activate'} saved · applying…`);
-      autoSync(d.toast, d.reload);
+      const next = !eff(r);
+      await saveRuleEdit({ ...r, is_active: next }); // complete row: the sync replaces the whole rule
+      setPend((p) => ({ ...p, [r.rule_id]: next }));
+      d.toast(`${r.rule_id} ${next ? 'activate' : 'retire'} saved · applying…`);
+      // the switch shows the saved value until the sync has run; then it shows what dq_rule really holds (a refused edit flips back)
+      autoSync(d.toast, async () => { await d.reload(); setPend({}); });
     } catch (e) { d.toast(`Could not save: ${(e as Error).message}`); }
     setBusy('');
   };
@@ -63,7 +76,7 @@ export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFi
       <div className="toolbar">
         <span className="muted">Dataset</span>
         {['ALL', ...d.datasets.map((x) => x.dataset_id)].map((k) => <button key={k} className={`chip ${dsFilter === k ? 'on' : ''}`} onClick={() => setDsFilter(k)}>{k === 'ALL' ? 'All' : k}</button>)}
-        <span style={{ flex: 1 }} /><span className="muted">{list.length} rules · {list.filter((r) => r.is_active).length} active</span>
+        <span style={{ flex: 1 }} /><span className="muted">{list.length} rules · {list.filter(eff).length} active</span>
         <button className="btn sm" onClick={() => void applyEditsNow(d.toast, d.reload)}>Apply edits now</button>
       </div>
       <div className="card" style={{ padding: 0 }}>
@@ -73,12 +86,13 @@ export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFi
               const ev = d.latestResults.find((x) => x.rule_id === r.rule_id && x.dataset_id === r.dataset_id);
               return (
                 <tr key={r.rule_id}>
-                  <td><button className={`switch ${r.is_active ? 'on' : ''}`} disabled={busy === r.rule_id} onClick={() => void toggle(r)} aria-label={`Toggle ${r.rule_id}`} /></td>
+                  <td><button className={`switch ${eff(r) ? 'on' : ''}`} disabled={busy === r.rule_id} onClick={() => void toggle(r)} aria-label={`Toggle ${r.rule_id}`} />
+                    {r.rule_id in pend && <div className="muted" style={{ fontSize: 11 }}>pending sync</div>}</td>
                   <td><b>{r.rule_id}</b><div className="muted" style={{ fontSize: 12 }}>{r.description}</div></td><td>{r.dataset_id}</td><td className="mono">{r.column_name || '—'}</td>
                   <td>{r.dimension}</td><td>{CHECKS[r.check_type]?.label ?? r.check_type}</td>
                   <td className="mono" style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.params_json}>{paramText(r.params_json)}</td>
                   <td>{TABLE_TYPES.includes(r.check_type) ? 'pass/fail' : `${r.threshold_pct}%`}</td><td><Badge cls={r.severity}>{r.severity}</Badge></td>
-                  <td>{!r.is_active ? <Badge cls="neutral">Inactive</Badge> : ev ? (ev.status === 'Pass' ? <Badge cls="pass">Pass</Badge> : <Badge cls="fail">Fail</Badge>) : <Badge cls="neutral">Not run</Badge>}</td>
+                  <td>{!eff(r) ? <Badge cls="neutral">Inactive</Badge> : ev ? (ev.status === 'Pass' ? <Badge cls="pass">Pass</Badge> : <Badge cls="fail">Fail</Badge>) : <Badge cls="neutral">Not run</Badge>}</td>
                   <td><button className="btn sm" onClick={() => openForm(r)}>Edit</button></td>
                 </tr>
               );
@@ -115,12 +129,9 @@ function RuleForm({ initial, defaultDataset }: { initial?: Rule; defaultDataset:
     return out;
   };
 
-  const newId = () => {
-    const sameDs = d.rules.filter((r) => r.dataset_id === f.dataset_id).map((r) => r.rule_id);
-    const prefix = (sameDs[0] ?? 'R-USR-000').replace(/-\d+$/, '');
-    const n = Math.max(0, ...d.rules.filter((r) => r.rule_id.startsWith(`${prefix}-`)).map((r) => Number(r.rule_id.split('-').pop()) || 0)) + 1;
-    return `${prefix}-${String(n).padStart(3, '0')}`;
-  };
+  // A new rule gets a temporary id. The sync notebook replaces it with the next free number (e.g. R-BRZ-007) when it
+  // applies the edit, so two rules added quickly can never receive the same id.
+  const newId = () => `NEW-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
 
   const save = async () => {
     const p = built();
@@ -138,7 +149,7 @@ function RuleForm({ initial, defaultDataset }: { initial?: Rule; defaultDataset:
         description: f.description || `${ck.label}${f.column_name ? ` on ${f.column_name}` : ''}`,
       });
       d.closeDrawer();
-      d.toast(`${id} saved · applying…`);
+      d.toast(isNew ? 'New rule saved · the rule id is assigned when it is applied…' : `${id} saved · applying…`);
       autoSync(d.toast, d.reload);
     } catch (e) { setErr(`Could not save: ${(e as Error).message}`); setSaving(false); }
   };

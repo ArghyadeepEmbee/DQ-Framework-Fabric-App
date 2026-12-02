@@ -21,7 +21,7 @@ type Store = Data & {
   evalDs: (datasetId: string) => DsEval;
   history: (datasetId: string) => number[];
   workspaceName: (workspaceId: string) => string;
-  toast: (m: string) => void;
+  toast: (m: string, ms?: number) => void;
   openDrawer: (node: ReactNode) => void; closeDrawer: () => void;
   go: (v: string) => void;
 };

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { runAndWait } from './api';
+import { rebuildReports, runAndWait } from './api';
 import { useDq } from './store';
 import { ErrorCard, Loading, StatusBadge, ago, fmt, scoreColor } from './ui';
 
@@ -38,9 +38,12 @@ export function RunView() {
           add(`${ds.dataset_id} ${j.status}${j.failureMessage ? ` — ${j.failureMessage}` : ''}`);
           setProgress(Math.round((++i / picked.length) * 100));
         }
-        add('Rebuild the reporting tables with "Run all" to refresh this console.');
+        add('Rebuilding the reporting tables (nb_dq_reporting) so the Overview shows these runs…');
+        const rb = await rebuildReports((s) => add(`nb_dq_reporting: ${s}`));
+        add(`nb_dq_reporting ${rb.status}${rb.failureMessage ? ` — ${rb.failureMessage}` : ''}`);
       }
       setProgress(100);
+      await new Promise((r) => setTimeout(r, 6000)); // let the DQ Model pick up the new table versions
       await d.reload();
     } catch (e) { add(`Error: ${(e as Error).message}`); }
     setBusy(false);
