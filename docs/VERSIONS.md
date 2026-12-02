@@ -30,8 +30,8 @@ The zip name `v3_run_history` is a leftover from when the backup was taken. It h
 
 ## Branches
 
-- `main`: v1 plus README (not yet updated to v2 / v3).
-- `v2-dev`: all v2 and v3 work. Merge into `main` when v3 is accepted.
+- `main`: the latest version (v3), merged from `v2-dev` on 2026-12-02. Older versions are the tags above.
+- `v2-dev`: working branch for v2 and v3; same content as `main` after the merge.
 
 ## Privacy
 

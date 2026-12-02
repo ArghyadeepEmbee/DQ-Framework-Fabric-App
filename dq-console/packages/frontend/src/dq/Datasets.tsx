@@ -56,7 +56,7 @@ export function DatasetsView({ onOpenResults }: { onOpenResults: (id: string) =>
   return (
     <>
       <div className="card" style={{ padding: 0 }}>
-        <table><thead><tr><th>Dataset</th><th>Workspace</th><th>Lakehouse</th><th>Layer</th><th>Primary key</th><th>Owner</th><th>SLA</th><th>Rules</th><th>DQ score</th><th>Status</th><th>Last run</th><th /></tr></thead>
+        <table><thead><tr><th>Dataset</th><th>Workspace</th><th>Lakehouse</th><th>Stage</th><th>Primary key</th><th>Owner</th><th>SLA</th><th>Rules</th><th>DQ score</th><th>Status</th><th>Last run</th><th /></tr></thead>
           <tbody>
             {d.datasets.map((x) => { const e = d.evalDs(x.dataset_id); return (
               <tr key={x.dataset_id} style={x.is_active ? undefined : { opacity: 0.55 }}>
@@ -101,10 +101,10 @@ function Wizard() {
   const wsList = d.workspaces.length ? d.workspaces : [{ id: HOME_WORKSPACE_ID, name: 'DQ-Dev' }];
   const [wsId, setWsId] = useState(HOME_WORKSPACE_ID);
   const [lakesByWs, setLakesByWs] = useState<Record<string, { id: string; name: string }[]>>({});
-  const [lake, setLake] = useState(LAKEHOUSE_NAME);
+  const [lake, setLake] = useState('');
   const [tablesByLake, setTablesByLake] = useState<Record<string, { schema: string; table: string }[]>>({});
   const [tableKey, setTableKey] = useState('');
-  const [layer, setLayer] = useState('Silver');
+  const [layer, setLayer] = useState('');
   const [sla, setSla] = useState(24);
   const [owner, setOwner] = useState('');
   const [msg, setMsg] = useState('');
@@ -119,7 +119,8 @@ function Wizard() {
     listLakehouses(wsId).then((l) => { if (live) setLakesByWs((m) => ({ ...m, [wsId]: l })); }).catch((e) => { if (live) setErr(`Could not list lakehouses: ${e.message}`); });
     return () => { live = false; };
   }, [wsId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const lakes = lakesByWs[wsId] ?? [];
+  // the hub's own lakehouse holds the framework's tables, never business data
+  const lakes = (lakesByWs[wsId] ?? []).filter((x) => !(wsId === HOME_WORKSPACE_ID && x.name === LAKEHOUSE_NAME));
   const lakeId = lakes.find((x) => x.name === lake)?.id ?? '';
   const tables = tablesByLake[lakeId] ?? [];
   useEffect(() => {
@@ -130,10 +131,10 @@ function Wizard() {
   }, [lakeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const monitored = new Set(d.datasets.map((x) => `${x.workspace_id || HOME_WORKSPACE_ID}|${x.lakehouse}|${x.schema_name}|${x.table_name}`));
-  const choices = tables.filter((t) => !t.table.startsWith('dq_'));
+  const choices = tables.filter((t) => !t.table.startsWith('dq_') && !t.schema.startsWith('backup_'));
   const [schema, table] = tableKey ? tableKey.split('|') : ['', ''];
-  // datasets in the hub's own lakehouse keep the short "<layer>.<table>" id; anything else is "<lakehouse>.<schema>.<table>"
-  const datasetId = wsId === HOME_WORKSPACE_ID && lake === LAKEHOUSE_NAME ? `${layer.toLowerCase()}.${table}` : `${lake}.${schema || 'dbo'}.${table}`;
+  // dataset name = "<lakehouse>.<table>"; the schema is only added when it is not the default "dbo"
+  const datasetId = schema && schema !== 'dbo' ? `${lake}.${schema}.${table}` : `${lake}.${table}`;
   const taken = d.datasets.some((x) => x.dataset_id === datasetId);
 
   const baseDs = (active: boolean, pk: string): Dataset => ({
@@ -194,14 +195,14 @@ function Wizard() {
           <div className="field"><label>Table</label>
             <select value={tableKey} onChange={(e) => setTableKey(e.target.value)} disabled={working}>
               <option value="">Choose a table…</option>
-              {choices.map((t) => { const m = monitored.has(`${wsId}|${lake}|${t.schema}|${t.table}`); return <option key={`${t.schema}|${t.table}`} value={`${t.schema}|${t.table}`} disabled={m}>{t.schema}.{t.table}{m ? ' (monitored)' : ''}</option>; })}
+              {choices.map((t) => { const m = monitored.has(`${wsId}|${lake}|${t.schema}|${t.table}`); return <option key={`${t.schema}|${t.table}`} value={`${t.schema}|${t.table}`} disabled={m}>{t.schema === 'dbo' ? t.table : `${t.schema}.${t.table}`}{m ? ' (already monitored)' : ''}</option>; })}
             </select>{!choices.length && !err && <div className="hint">Loading tables…</div>}</div>
           <div className="row2">
-            <div className="field"><label>Layer</label><select value={layer} onChange={(e) => setLayer(e.target.value)}>{['Bronze', 'Silver', 'Gold', 'Reference'].map((l) => <option key={l}>{l}</option>)}</select></div>
+            <div className="field"><label>Data stage (optional)</label><select value={layer} onChange={(e) => setLayer(e.target.value)}><option value="">None</option>{['Bronze', 'Silver', 'Gold', 'Reference'].map((l) => <option key={l}>{l}</option>)}</select></div>
             <div className="field"><label>Freshness SLA (hours)</label><input type="number" value={sla} onChange={(e) => setSla(Number(e.target.value))} /></div>
           </div>
           <div className="field"><label>Data owner (alerts)</label><input value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="owner@company.com" /></div>
-          {table && <div className="hint">Dataset id: <span className="mono">{datasetId}</span>{taken && ' — already monitored'}</div>}
+          {table && <div className="hint">Dataset name: <span className="mono">{datasetId}</span>{taken && ' — already monitored'}</div>}
         </>}
         {step === 2 && <><div className="sub" style={{ marginBottom: 10 }}>Profiled {prof[0]?.row_count.toLocaleString()} rows with <span className="mono">nb_dq_profile</span>.</div><ProfileTable cols={prof} /></>}
         {step === 3 && <><div className="sub" style={{ marginBottom: 10 }}>Rules suggested from the profile. Untick any you don&apos;t want; you can edit them later.</div>
