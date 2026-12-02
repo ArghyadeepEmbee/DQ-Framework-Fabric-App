@@ -49,7 +49,7 @@ R = [
     ("R-ORD-002", "lh_retail.orders", "order_id", "unique", {}, 100, "Critical", "An order id appears only once"),
     ("R-ORD-003", "lh_retail.orders", "customer_id", "foreign_key", FK_CUST, 100, "Critical", "Every order belongs to an existing customer"),
     ("R-ORD-004", "lh_retail.orders", "product_id", "foreign_key", {"ref_dataset": "lh_retail.products", "ref_column": "product_id"}, 100, "Critical", "Every order is for an existing product"),
-    ("R-ORD-005", "lh_retail.orders", "amount", "range", {"min": 0.01}, 99.5, "Warning", "Order amount is above zero"),
+    ("R-ORD-005", "lh_retail.orders", "amount", "range", {"min": 0.01}, 100, "Warning", "Order amount is above zero"),
     ("R-ORD-006", "lh_retail.orders", "status", "allowed_values", {"values": ["Placed", "Shipped", "Delivered", "Cancelled"]}, 100, "Warning", "Order status is a known status"),
     ("R-ORD-007", "lh_retail.orders", "", "row_count_min", {"min": 100}, 100, "Critical", "At least 100 orders per load date"),
     ("R-LEA-001", "lh_marketing.leads", "lead_id", "unique", {}, 100, "Critical", "A lead id appears only once"),
