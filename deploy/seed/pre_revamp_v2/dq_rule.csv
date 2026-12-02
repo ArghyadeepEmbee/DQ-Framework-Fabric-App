@@ -1,0 +1,63 @@
+rule_id,dataset_id,column_name,dimension,check_type,params_json,threshold_pct,severity,weight,is_active,description,version,modified_by,modified_at
+R-BRZ-003,bronze.sales_orders,,Schema,schema_drift,"{""expected"": {""order_id"": ""string"", ""customer_id"": ""string"", ""order_date"": ""date"", ""ship_date"": ""date"", ""amount"": ""decimal(12,2)"", ""quantity"": ""int"", ""discount_pct"": ""int"", ""status"": ""string"", ""country_code"": ""string"", ""payment_mode"": ""string"", ""load_date"": ""date"", ""load_ts"": ""timestamp""}}",100.00,Critical,3,True,Schema must match registered schema,1,synthetic_seed,2026-11-20 00:00:00
+R-BRZ-004,bronze.sales_orders,,Completeness,row_count_min,"{""min"": 1}",100.00,Critical,3,True,Daily load must contain rows,1,synthetic_seed,2026-11-20 00:00:00
+R-BRZ-005,bronze.sales_orders,load_ts,Timeliness,freshness,"{""sla_hours"": 24}",100.00,Critical,3,True,Latest load within SLA,1,synthetic_seed,2026-11-20 00:00:00
+R-BRZ-006,bronze.sales_orders,,Volume,volume_change,"{""date_col"": ""load_date"", ""window"": 7, ""pct"": 20}",100.00,Warning,2,True,Daily rows within +/-20% of 7-day average,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-001,silver.sales_orders,order_id,Completeness,not_null,{},100.00,Critical,3,True,Order id mandatory,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-002,silver.sales_orders,customer_id,Completeness,not_null,{},100.00,Critical,3,True,Customer id mandatory,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-003,silver.sales_orders,order_id,Uniqueness,unique,{},100.00,Critical,3,True,Order id must be unique,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-004,silver.sales_orders,customer_id,Referential integrity,foreign_key,"{""ref_dataset"": ""gold.dim_customer"", ""ref_column"": ""customer_id""}",100.00,Critical,3,True,Customer must exist in dim_customer,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-005,silver.sales_orders,amount,Validity,data_type,"{""type"": ""decimal(12,2)""}",100.00,Critical,3,True,Amount castable to decimal,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-006,silver.sales_orders,amount,Validity,range,"{""min"": 0.01, ""max"": 1000000}",99.50,Warning,2,True,Amount > 0,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-007,silver.sales_orders,quantity,Validity,range,"{""min"": 1, ""max"": 1000}",99.50,Warning,2,True,Quantity between 1 and 1000,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-008,silver.sales_orders,status,Validity,allowed_values,"{""values"": [""Open"", ""Closed"", ""Cancelled""]}",99.50,Warning,2,True,Status in agreed list,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-009,silver.sales_orders,country_code,Accuracy,reference_match,"{""ref_dataset"": ""ref.country"", ""ref_column"": ""country_code""}",100.00,Warning,2,True,Country exists in reference table,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-010,silver.sales_orders,,Consistency,cross_column,"{""expr"": ""ship_date >= order_date""}",99.50,Warning,2,True,Ship date not before order date,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-011,silver.sales_orders,,Business rule,custom_sql,"{""expr"": ""discount_pct <= 30""}",100.00,Warning,2,True,Discount capped at 30%,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-012,silver.sales_orders,payment_mode,Validity,allowed_values,"{""values"": [""UPI"", ""Card"", ""NetBanking"", ""COD""]}",100.00,Warning,2,True,Payment mode in agreed list,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-013,silver.sales_orders,load_ts,Timeliness,freshness,"{""sla_hours"": 24}",100.00,Critical,3,True,Latest load within SLA,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-014,silver.sales_orders,,Completeness,row_count_min,"{""min"": 1}",100.00,Critical,3,True,Daily load must contain rows,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-015,silver.sales_orders,,Volume,volume_change,"{""date_col"": ""load_date"", ""window"": 7, ""pct"": 20}",100.00,Warning,2,True,Daily rows within +/-20% of 7-day average,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-016,silver.sales_orders,,Reconciliation,recon_count,"{""source_dataset"": ""bronze.sales_orders"", ""tolerance_pct"": 1.0}",100.00,Critical,3,True,Silver vs Bronze row count (1% tolerance for ETL rejects),1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-017,silver.sales_orders,,Schema,schema_drift,"{""expected"": {""order_id"": ""string"", ""customer_id"": ""string"", ""order_date"": ""date"", ""ship_date"": ""date"", ""amount"": ""decimal(12,2)"", ""quantity"": ""int"", ""discount_pct"": ""int"", ""status"": ""string"", ""country_code"": ""string"", ""payment_mode"": ""string"", ""load_date"": ""date"", ""load_ts"": ""timestamp""}}",100.00,Critical,3,True,Schema must match registered schema,1,synthetic_seed,2026-11-20 00:00:00
+R-SLV-018,silver.sales_orders,,Statistical,anomaly_zscore,"{""date_col"": ""load_date"", ""metric_col"": ""amount"", ""agg"": ""avg"", ""window"": 7, ""z"": 3}",100.00,Info,1,True,Daily average order value z-score <= 3,1,synthetic_seed,2026-11-20 00:00:00
+R-GLD-001,gold.fact_sales,sales_key,Completeness,not_null,{},100.00,Critical,3,True,Sales key mandatory,1,synthetic_seed,2026-11-20 00:00:00
+R-GLD-002,gold.fact_sales,sales_key,Uniqueness,unique,{},100.00,Critical,3,True,Sales key unique,1,synthetic_seed,2026-11-20 00:00:00
+R-GLD-003,gold.fact_sales,order_id,Uniqueness,unique,{},100.00,Critical,3,True,One fact row per order,1,synthetic_seed,2026-11-20 00:00:00
+R-GLD-004,gold.fact_sales,customer_key,Referential integrity,foreign_key,"{""ref_dataset"": ""gold.dim_customer"", ""ref_column"": ""customer_id""}",100.00,Critical,3,True,Customer key must exist in dim_customer,1,synthetic_seed,2026-11-20 00:00:00
+R-GLD-005,gold.fact_sales,gross_amount,Validity,range,"{""min"": 0.01, ""max"": 1000000}",99.50,Warning,2,True,Gross amount > 0,1,synthetic_seed,2026-11-20 00:00:00
+R-GLD-006,gold.fact_sales,,Consistency,cross_column,"{""expr"": ""net_amount <= gross_amount""}",99.50,Warning,2,True,Net not above gross,1,synthetic_seed,2026-11-20 00:00:00
+R-GLD-007,gold.fact_sales,,Reconciliation,recon_count,"{""source_dataset"": ""silver.sales_orders"", ""tolerance_pct"": 1.0}",100.00,Critical,3,True,Gold vs Silver row count,1,synthetic_seed,2026-11-20 00:00:00
+R-GLD-008,gold.fact_sales,gross_amount,Reconciliation,recon_sum,"{""source_dataset"": ""silver.sales_orders"", ""source_column"": ""amount"", ""tolerance_pct"": 0.5}",100.00,Critical,3,True,Gold gross amount vs Silver amount,1,synthetic_seed,2026-11-20 00:00:00
+R-GLD-009,gold.fact_sales,load_ts,Timeliness,freshness,"{""sla_hours"": 24}",100.00,Critical,3,True,Latest load within SLA,1,synthetic_seed,2026-11-20 00:00:00
+R-GLD-010,gold.fact_sales,,Completeness,row_count_min,"{""min"": 1}",100.00,Critical,3,True,Daily load must contain rows,1,synthetic_seed,2026-11-20 00:00:00
+R-GLD-011,gold.fact_sales,,Volume,volume_change,"{""date_col"": ""load_date"", ""window"": 7, ""pct"": 20}",100.00,Warning,2,True,Daily rows within +/-20% of 7-day average,1,synthetic_seed,2026-11-20 00:00:00
+R-GLD-012,gold.fact_sales,,Schema,schema_drift,"{""expected"": {""sales_key"": ""bigint"", ""order_id"": ""string"", ""customer_key"": ""string"", ""order_date"": ""date"", ""gross_amount"": ""decimal(12,2)"", ""net_amount"": ""decimal(12,2)"", ""quantity"": ""int"", ""country_code"": ""string"", ""load_date"": ""date"", ""load_ts"": ""timestamp""}}",100.00,Critical,3,True,Schema must match registered schema,1,synthetic_seed,2026-11-20 00:00:00
+R-GLD-013,gold.fact_sales,,Statistical,anomaly_zscore,"{""date_col"": ""load_date"", ""metric_col"": ""gross_amount"", ""agg"": ""avg"", ""window"": 7, ""z"": 3}",100.00,Info,1,True,Daily average gross amount z-score <= 3,1,synthetic_seed,2026-11-20 00:00:00
+R-CUS-001,gold.dim_customer,customer_id,Completeness,not_null,{},100.00,Critical,3,True,Customer id mandatory,1,synthetic_seed,2026-11-20 00:00:00
+R-CUS-002,gold.dim_customer,customer_id,Uniqueness,unique,{},100.00,Critical,3,True,Customer id unique,1,synthetic_seed,2026-11-20 00:00:00
+R-CUS-003,gold.dim_customer,customer_name,Completeness,not_null,{},100.00,Warning,2,True,Customer name present,1,synthetic_seed,2026-11-20 00:00:00
+R-CUS-004,gold.dim_customer,email,Validity,regex,"{""pattern"": ""^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$""}",99.00,Warning,2,True,Valid email format,1,synthetic_seed,2026-11-20 00:00:00
+R-CUS-005,gold.dim_customer,phone,Validity,regex,"{""pattern"": ""^\\+[0-9]{11,13}$""}",99.00,Warning,2,True,Valid phone format,1,synthetic_seed,2026-11-20 00:00:00
+R-CUS-006,gold.dim_customer,pan,Validity,regex,"{""pattern"": ""^[A-Z]{5}[0-9]{4}[A-Z]$""}",99.00,Warning,2,True,Valid PAN format,1,synthetic_seed,2026-11-20 00:00:00
+R-CUS-007,gold.dim_customer,gstin,Validity,regex,"{""pattern"": ""^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$""}",99.00,Warning,2,True,Valid GSTIN format,1,synthetic_seed,2026-11-20 00:00:00
+R-CUS-008,gold.dim_customer,pin_code,Validity,regex,"{""pattern"": ""^[1-9][0-9]{5}$""}",99.00,Warning,2,True,Valid PIN code,1,synthetic_seed,2026-11-20 00:00:00
+R-CUS-009,gold.dim_customer,country_code,Accuracy,reference_match,"{""ref_dataset"": ""ref.country"", ""ref_column"": ""country_code""}",100.00,Warning,2,True,Country exists in reference table,1,synthetic_seed,2026-11-20 00:00:00
+R-CUS-010,gold.dim_customer,segment,Validity,allowed_values,"{""values"": [""Consumer"", ""SMB"", ""Enterprise""]}",100.00,Warning,2,True,Segment in agreed list,1,synthetic_seed,2026-11-20 00:00:00
+R-CUS-011,gold.dim_customer,,Consistency,custom_sql,"{""expr"": ""created_date <= current_date()""}",100.00,Warning,2,True,Created date not in the future,1,synthetic_seed,2026-11-20 00:00:00
+R-CUS-012,gold.dim_customer,load_ts,Timeliness,freshness,"{""sla_hours"": 168}",100.00,Critical,3,True,Customer master refreshed within 7 days,1,synthetic_seed,2026-11-20 00:00:00
+R-CUS-013,gold.dim_customer,,Completeness,row_count_min,"{""min"": 1}",100.00,Critical,3,True,Customer table not empty,1,synthetic_seed,2026-11-20 00:00:00
+R-REF-001,ref.country,country_code,Completeness,not_null,{},100.00,Critical,3,True,Country code mandatory,1,synthetic_seed,2026-11-20 00:00:00
+R-REF-002,ref.country,country_code,Uniqueness,unique,{},100.00,Critical,3,True,Country code unique,1,synthetic_seed,2026-11-20 00:00:00
+R-REF-003,ref.country,,Completeness,row_count_min,"{""min"": 5}",100.00,Critical,3,True,Reference list not truncated,1,synthetic_seed,2026-11-20 00:00:00
+R-CUS-015,lh_dq_demo2.customers,email,Validity,regex,"{""pattern"":""^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$""}",99.00,Warning,2,True,Matches pattern (regex) on email,1,dq_app,2026-11-30 13:15:44.629610
+R-LEA-003,lh_crm.silver.leads,email,Completeness,regex,"{""pattern"": ""^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$""}",99.00,Warning,2,True,e2e regex on email,4,dq_app,2026-12-02 05:49:24.608670
+R-CUS-014,lh_dq_demo2.customers,load_ts,Timeliness,freshness,"{""sla_hours"":24}",100.00,Critical,3,True,Freshness (SLA) on load_ts,1,dq_app,2026-11-30 13:15:44.013827
+R-LEA-004,lh_crm.silver.leads,,Completeness,row_count_min,"{""min"": 100}",100.00,Critical,3,True,e2e row_count_min on ,1,e2e-test,2026-12-01 09:32:38.540843
+R-BRZ-002,bronze.sales_orders,,Uniqueness,duplicate_rows,{},99.00,Warning,2,True,No exact duplicate rows (ingest retries),3,dq_app,2026-12-02 06:47:13.788453
+R-LEA-001,lh_crm.silver.leads,lead_id,Completeness,not_null,{},100.00,Critical,3,True,e2e not_null on lead_id,1,e2e-test,2026-12-01 09:32:38.507263
+R-BRZ-001,bronze.sales_orders,order_id,Completeness,not_null,{},70.00,Warning,2,True,Order id must be present,2,dq_app,2026-11-30 13:10:29.308751
+R-LEA-002,lh_crm.silver.leads,lead_id,Completeness,unique,{},100.00,Critical,3,True,e2e unique on lead_id,1,e2e-test,2026-12-01 09:32:38.518013
+R-CUS-016,lh_dq_demo2.customers,,Volume,row_count_min,"{""min"":402}",100.00,Critical,3,True,Minimum row count,1,dq_app,2026-11-30 13:15:45.318724
+R-BRZ-007,bronze.sales_orders,load_ts,Uniqueness,unique,{},100.00,Critical,3,True,Uniq,2,dq_app,2026-12-01 10:05:45.154853
+R-USR-001,lh_dq_demo2.products,uniq,Uniqueness,unique,{},100.00,Critical,3,True,Uniq,3,dq_app,2026-12-02 05:45:57.366613

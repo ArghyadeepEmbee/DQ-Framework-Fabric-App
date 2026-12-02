@@ -17,3 +17,6 @@ __pycache__/
 local.settings.json
 rayfin/.env*
 rayfin/.temp/
+
+# local data backups (row data stays out of Git)
+backups/
