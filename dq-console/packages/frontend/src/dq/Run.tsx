@@ -46,6 +46,22 @@ export function RunView() {
     setBusy(false);
   };
 
+  const todayIst = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const runPipeline = async (target: string, title: string, withDate: boolean, warn?: string) => {
+    if (busy) return;
+    if (warn && !window.confirm(warn)) return;
+    setBusy(true); setLog([]); setProgress(5);
+    try {
+      const date = loadDate || todayIst();
+      add(`Starting ${title} (${target})${withDate ? ` for load date ${date}` : ''}…`);
+      const j = await runAndWait(target, withDate ? { load_date: date } : {}, (s) => add(`${target}: ${s}`), 15000);
+      add(`${target} ${j.status}${j.failureMessage ? ` — ${j.failureMessage}` : ''}`);
+      setProgress(100);
+      await d.reload();
+    } catch (e) { add(`Error: ${(e as Error).message}`); }
+    setBusy(false);
+  };
+
   useEffect(() => {
     const h = (ev: Event) => { if ((ev as CustomEvent).detail.name === 'runsel') void start(); };
     window.addEventListener('dq-act', h);
@@ -56,9 +72,33 @@ export function RunView() {
   if (d.error) return <ErrorCard error={d.error} onRetry={() => void d.reload()} />;
 
   const history = d.scores.slice(0, 8);
+  const PIPES = [
+    { target: 'pl_dq_orchestrator', label: 'Run full daily process', sub: 'Gate + checks + reports (what the 11:30 schedule runs)', pri: true, date: true,
+      tip: 'Runs pl_dq_orchestrator, the same thing the 11:30 schedule runs: first the sales gate pipeline (Bronze → Silver → Gold with DQ checks and Teams alerts), then the master pipeline (checks on every active dataset and the report rebuild). Takes about 25 minutes. Needs Bronze data for the load date.',
+      warn: 'This runs the full daily process: it rebuilds Silver and Gold for the load date and can post Teams alerts. It takes about 25 minutes. Continue?' },
+    { target: 'pl_dq_gate_demo', label: 'Run sales gate only', sub: 'Bronze → Silver → Gold with a quality check at each step', pri: false, date: true,
+      tip: 'Runs pl_dq_gate_demo only: checks Bronze, builds Silver, checks Silver, builds Gold, checks Gold. A Critical failure stops promotion to the next layer and posts to Teams. It does not check the other datasets and does not rebuild the reports.',
+      warn: 'This rebuilds Silver and Gold sales data for the load date and can post Teams alerts. Continue?' },
+    { target: 'pl_dq_master', label: 'Check all datasets + refresh reports', sub: 'Applies rule edits, checks every active dataset, rebuilds scores', pri: false, date: true,
+      tip: 'Runs pl_dq_master only: applies pending rule/dataset edits, runs the quality checks on every active dataset (any workspace), then rebuilds the score tables so Overview updates. It does not rebuild Silver/Gold.', warn: '' },
+  ];
+
   return (
+    <>
+    <div className="card" style={{ marginBottom: 16 }}><h3>Run pipelines</h3>
+      <div className="sub" style={{ marginBottom: 10 }}>Start a whole pipeline from here. Hover a button for what it does. Uses the load date below (today, India time, if empty).</div>
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'stretch' }}>
+        {PIPES.map((p) => (
+          <div key={p.target} style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 280 }}>
+            <button className={`btn ${p.pri ? 'pri' : ''}`} disabled={busy} title={p.tip} onClick={() => void runPipeline(p.target, p.label, p.date, p.warn)}>{busy ? 'Running…' : p.label}</button>
+            <span className="muted" style={{ fontSize: 12 }}>{p.sub}</span>
+          </div>
+        ))}
+      </div>
+      <div className="hint" style={{ marginTop: 10 }}>Sample Bronze data ends on 27 Nov 2025, so the full process and the sales gate fail for later dates. Progress appears in the output box below.</div>
+    </div>
     <div className="grid g2">
-      <div className="card"><h3>Run checks now</h3>
+      <div className="card"><h3>Run checks on selected datasets</h3>
         <div className="sub" style={{ marginBottom: 10 }}>Selecting every dataset starts <span className="mono">pl_dq_master</span> (config sync, checks, reporting rebuild). A single dataset starts <span className="mono">nb_dq_engine</span> for it.</div>
         <table><thead><tr><th /><th>Dataset</th><th>Active rules</th><th>Last run</th><th>Status</th></tr></thead>
           <tbody>
@@ -72,7 +112,8 @@ export function RunView() {
         <div style={{ display: 'flex', gap: 16, marginTop: 14, alignItems: 'center', flexWrap: 'wrap' }}>
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>Load date <input type="date" value={loadDate} onChange={(e) => setLoadDate(e.target.value)} /></label>
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={failOnCrit} onChange={(e) => setFailOnCrit(e.target.checked)} /> Fail the job on Critical failures</label>
-          <button className="btn pri" disabled={busy || !picked.length} onClick={() => void start()}>{busy ? 'Running…' : 'Run selected'}</button>
+          <button className="btn pri" disabled={busy || !picked.length} onClick={() => void start()}
+            title="Runs only the quality checks on the ticked datasets (no Silver/Gold rebuild). All ticked = pl_dq_master; fewer = one engine run per dataset.">{busy ? 'Running…' : 'Run selected'}</button>
         </div>
         <div className="progress"><i style={{ width: `${progress}%` }} /></div>
         <div className="log" ref={logRef}>{log.length ? log.map((l, i) => <div key={i}>{l}</div>) : <span className="dim">Job output appears here. Select datasets and click “Run selected”.</span>}</div>
@@ -91,5 +132,6 @@ export function RunView() {
         </div>
       </div>
     </div>
+    </>
   );
 }
