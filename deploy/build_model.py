@@ -7,7 +7,8 @@ import json, os, re, sys
 
 TABLES = {
     "dq_dataset": "dataset_id string, lakehouse string, schema_name string, table_name string, layer string, domain string, "
-                  "primary_key string, owner_email string, sla_hours int, load_date_column string, pii_columns string, is_active boolean",
+                  "primary_key string, owner_email string, sla_hours int, load_date_column string, pii_columns string, is_active boolean, "
+                  "workspace_id string, lakehouse_id string",
     "dq_rule": "rule_id string, dataset_id string, column_name string, dimension string, check_type string, params_json string, "
                "threshold_pct decimal(5,2), severity string, weight int, is_active boolean, description string, version int, "
                "modified_by string, modified_at timestamp",

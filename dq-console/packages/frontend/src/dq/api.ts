@@ -4,6 +4,7 @@ import { querySemanticModel } from '@/hooks/use-semantic-model-query';
 import { getRayfinClient } from '@/lib/rayfin-client';
 
 export const LAKEHOUSE_NAME = 'lh_dq'; // the home lakehouse of the DQ tables (results, config)
+export const HOME_WORKSPACE_ID = '6d46ec7d-3f23-41a9-aca2-78efe8b12cc9'; // DQ-Dev, the central hub
 export const REPORT_URL =
   'https://app.fabric.microsoft.com/groups/6d46ec7d-3f23-41a9-aca2-78efe8b12cc9/reports/9362fbc5-d6fe-4d76-9f3f-ab94082a2083';
 
@@ -34,6 +35,7 @@ const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
 export type Dataset = {
   dataset_id: string; lakehouse: string; schema_name: string; table_name: string; layer: string; primary_key: string;
   owner_email: string; sla_hours: number; load_date_column: string; domain: string; pii_columns: string; is_active: boolean;
+  workspace_id: string; lakehouse_id: string;
 };
 export type Rule = {
   rule_id: string; dataset_id: string; column_name: string; dimension: string; check_type: string; params_json: string;
@@ -60,13 +62,14 @@ export async function loadDatasets(): Promise<Dataset[]> {
     "dataset_id",dq_dataset[dataset_id],"lakehouse",dq_dataset[lakehouse],"schema_name",dq_dataset[schema_name],
     "table_name",dq_dataset[table_name],"layer",dq_dataset[layer],"domain",dq_dataset[domain],"primary_key",dq_dataset[primary_key],
     "owner_email",dq_dataset[owner_email],"sla_hours",dq_dataset[sla_hours],"load_date_column",dq_dataset[load_date_column],
-    "pii_columns",dq_dataset[pii_columns],"is_active",dq_dataset[is_active])
+    "pii_columns",dq_dataset[pii_columns],"is_active",dq_dataset[is_active],"workspace_id",dq_dataset[workspace_id],"lakehouse_id",dq_dataset[lakehouse_id])
     ORDER BY [dataset_id]`);
   return rows.map((r) => ({
     dataset_id: str(r.dataset_id), lakehouse: str(r.lakehouse) || LAKEHOUSE_NAME, schema_name: str(r.schema_name) || 'dbo',
     table_name: str(r.table_name), layer: str(r.layer), domain: str(r.domain), primary_key: str(r.primary_key),
     owner_email: str(r.owner_email), sla_hours: num(r.sla_hours), load_date_column: str(r.load_date_column),
     pii_columns: str(r.pii_columns), is_active: r.is_active === true || r.is_active === 'true' || r.is_active === 1,
+    workspace_id: str(r.workspace_id), lakehouse_id: str(r.lakehouse_id),
   }));
 }
 
@@ -140,11 +143,30 @@ export async function loadQuarantine(runIds: string[]): Promise<QuarantineRow[]>
     record_json: str(r.record_json), failure_reason: str(r.failure_reason), remediation_status: str(r.remediation_status) || 'New', run_date: dateKey(r.run_date) }));
 }
 
-export async function loadQuarantineCounts(): Promise<{ dataset_id: string; rule_id: string; n: number }[]> {
+/** Open quarantine records: only the newest run of each dataset (older runs repeat the same bad rows) and not Fixed/Accepted. */
+export async function loadQuarantineCounts(latestRunIds: string[]): Promise<{ dataset_id: string; rule_id: string; n: number }[]> {
+  if (!latestRunIds.length) return [];
+  const list = latestRunIds.map(q).join(',');
   const rows = await dax(`EVALUATE TOPN(500, SUMMARIZECOLUMNS(dq_quarantine[dataset_id], dq_quarantine[rule_id],
+    FILTER(ALL(dq_quarantine[run_id], dq_quarantine[remediation_status]), dq_quarantine[run_id] IN {${list}}
+      && NOT(dq_quarantine[remediation_status] IN {"Fixed", "Accepted"})),
     "n", COUNTROWS(dq_quarantine)), [n], DESC)`);
   return rows.map((r) => ({ dataset_id: str(r['dq_quarantine[dataset_id]'] ?? r.dataset_id), rule_id: str(r['dq_quarantine[rule_id]'] ?? r.rule_id), n: num(r.n ?? r['[n]']) }));
 }
+
+export type ConfigLogRow = { ts: number; item_key: string; outcome: string; message: string };
+/** Latest rows of dq_config_log (what the sync did with each edit: Applied, Refused, Superseded). */
+export async function loadConfigLog(): Promise<ConfigLogRow[]> {
+  const rows = await dax(`EVALUATE TOPN(80, SELECTCOLUMNS(dq_config_log, "log_ts", dq_config_log[log_ts], "item_key", dq_config_log[item_key],
+    "outcome", dq_config_log[outcome], "message", dq_config_log[message]), [log_ts], DESC)`);
+  return rows.map((r) => {
+    const t = str(r.log_ts); // written in UTC without a zone suffix
+    return { ts: Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : `${t}Z`), item_key: str(r.item_key), outcome: str(r.outcome), message: str(r.message) };
+  });
+}
+
+/** Rebuilds dq_score_daily / dq_dimension_daily / dq_rule_coverage so Overview matches the newest runs. */
+export const rebuildReports = (onTick: (s: string) => void) => runAndWait('nb_dq_reporting', {}, onTick, 6000);
 
 // ---------------------------------------------------------------- edits (sqldb_dq_config, through the dqconfig connector)
 async function cfg() {
@@ -161,7 +183,8 @@ export async function saveDatasetEdit(d: Dataset, by?: string) {
   await (await cfg()).DatasetEdit.create({
     datasetId: d.dataset_id, lakehouse: d.lakehouse, schemaName: d.schema_name, tableName: d.table_name, layer: d.layer || undefined,
     domain: d.domain || undefined, primaryKey: d.primary_key || undefined, ownerEmail: d.owner_email || undefined, slaHours: d.sla_hours,
-    loadDateColumn: d.load_date_column || undefined, piiColumns: d.pii_columns || undefined, isActive: d.is_active, modifiedBy: by, applied: false,
+    loadDateColumn: d.load_date_column || undefined, piiColumns: d.pii_columns || undefined, isActive: d.is_active,
+    workspaceId: d.workspace_id || undefined, lakehouseId: d.lakehouse_id || undefined, modifiedBy: by, applied: false,
   });
 }
 export async function saveRemediation(datasetId: string, ruleId: string, recordKey: string, status: string, by?: string) {
@@ -173,8 +196,9 @@ async function fns() {
   return (await getRayfinClient()).functions;
 }export const runItem = async (target: string, parameters: Record<string, string> = {}) => (await fns()).runItem.invoke({ target, parameters });
 export const getJob = async (target: string, instanceId: string) => (await fns()).getJob.invoke({ target, instanceId });
-export const listLakehouses = async () => (await fns()).listLakehouses.invoke();
-export const listLakehouseTables = async (lakehouseId: string) => (await fns()).listLakehouseTables.invoke({ lakehouseId });
+export const listWorkspaces = async () => (await fns()).listWorkspaces.invoke();
+export const listLakehouses = async (workspaceId: string) => (await fns()).listLakehouses.invoke({ workspaceId });
+export const listLakehouseTables = async (workspaceId: string, lakehouseId: string) => (await fns()).listLakehouseTables.invoke({ workspaceId, lakehouseId });
 
 /** Starts a job and polls until it ends. Calls onTick with every status seen. */
 export async function runAndWait(target: string, parameters: Record<string, string>, onTick: (s: string) => void, everyMs = 8000) {

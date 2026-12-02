@@ -118,6 +118,54 @@
       "capabilities": []
     },
     {
+      "name": "listWorkspaces",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "listWorkspaces"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ id: string; name: string }[]>",
+        "fabricFunctionParameters": [
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\n  'listWorkspaces',\n  async (ctx: Ctx): Promise<{ id: string; name: string }[]> => {\n    const out: { id: string; name: string }[] = [];\n    for (const w of BROWSABLE) {\n      const res = await fabric(ctx, `/workspaces/${w.id}`);\n      if (res.ok) out.push({ id: w.id, name: ((await res.json()) as { displayName?: string }).displayName ?? w.name });\n    }\n    return out;\n  },\n  [],\n)",
+      "capabilities": []
+    },
+    {
       "name": "listLakehouses",
       "scriptFile": "src\\function_app.ts",
       "bindings": [
@@ -156,13 +204,18 @@
         "fabricFunctionReturnType": "Promise<{ id: string; name: string }[]>",
         "fabricFunctionParameters": [
           {
+            "name": "workspaceId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
             "name": "ctx",
             "dataType": "Ctx",
             "hasDefaultValue": false
           }
         ]
       },
-      "functionCode": "udf.func(\n  'listLakehouses',\n  async (ctx: Ctx): Promise<{ id: string; name: string }[]> => {\n    const res = await fabric(ctx, `/workspaces/${WORKSPACE_ID}/lakehouses`);\n    if (!res.ok) throw new Error(`Could not list lakehouses: HTTP ${res.status}`);\n    const v = ((await res.json()) as { value: { id: string; displayName: string }[] }).value;\n    return v.map((l) => ({ id: l.id, name: l.displayName })).sort((a, b) => a.name.localeCompare(b.name));\n  },\n  [],\n)",
+      "functionCode": "udf.func(\n  'listLakehouses',\n  async (workspaceId: string, ctx: Ctx): Promise<{ id: string; name: string }[]> => {\n    assertBrowsable(workspaceId);\n    const res = await fabric(ctx, `/workspaces/${workspaceId}/lakehouses`);\n    if (!res.ok) throw new Error(`Could not list lakehouses: HTTP ${res.status}`);\n    const v = ((await res.json()) as { value: { id: string; displayName: string }[] }).value;\n    return v.map((l) => ({ id: l.id, name: l.displayName })).sort((a, b) => a.name.localeCompare(b.name));\n  },\n  [],\n)",
       "capabilities": []
     },
     {
@@ -204,6 +257,11 @@
         "fabricFunctionReturnType": "Promise<{ schema: string; table: string }[]>",
         "fabricFunctionParameters": [
           {
+            "name": "workspaceId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
             "name": "lakehouseId",
             "dataType": "string",
             "hasDefaultValue": false
@@ -215,7 +273,7 @@
           }
         ]
       },
-      "functionCode": "udf.func(\n  'listLakehouseTables',\n  async (lakehouseId: string, ctx: Ctx): Promise<{ schema: string; table: string }[]> => {\n    if (!/^[0-9a-fA-F-]{36}$/.test(lakehouseId)) throw new Error('lakehouseId must be a GUID');\n    const api = await fabric(ctx, `/workspaces/${WORKSPACE_ID}/lakehouses/${lakehouseId}/tables`);\n    if (api.ok) {\n      const v = ((await api.json()) as { data?: { name: string; schema?: string }[] }).data ?? [];\n      return v.map((t) => ({ schema: t.schema || 'dbo', table: t.name }));\n    }\n    // fallback: OneLake directory listing (schema-enabled lakehouses)\n    const list = async (directory: string): Promise<string[]> => {\n      const url = `${ONELAKE}/${WORKSPACE_ID}?resource=filesystem&recursive=false&directory=${encodeURIComponent(directory)}`;\n      const r = await fetch(url, { headers: { Authorization: `Bearer ${ctx.Tokens.Storage}` } });\n      if (!r.ok) throw new Error(`OneLake listing failed for ${directory}: HTTP ${r.status}`);\n      const body = (await r.json()) as { paths?: { name: string; isDirectory?: string }[] };\n      return (body.paths ?? []).filter((p) => p.isDirectory === 'true').map((p) => p.name.split('/').pop() ?? '');\n    };\n    const out: { schema: string; table: string }[] = [];\n    for (const schema of await list(`${lakehouseId}/Tables`)) {\n      for (const table of await list(`${lakehouseId}/Tables/${schema}`)) out.push({ schema, table });\n    }\n    return out;\n  },\n  [],\n)",
+      "functionCode": "udf.func(\n  'listLakehouseTables',\n  async (workspaceId: string, lakehouseId: string, ctx: Ctx): Promise<{ schema: string; table: string }[]> => {\n    assertBrowsable(workspaceId);\n    if (!/^[0-9a-fA-F-]{36}$/.test(lakehouseId)) throw new Error('lakehouseId must be a GUID');\n    const api = await fabric(ctx, `/workspaces/${workspaceId}/lakehouses/${lakehouseId}/tables`);\n    if (api.ok) {\n      const v = ((await api.json()) as { data?: { name: string; schema?: string }[] }).data ?? [];\n      return v.map((t) => ({ schema: t.schema || 'dbo', table: t.name }));\n    }\n    // fallback: OneLake directory listing (schema-enabled lakehouses)\n    const list = async (directory: string): Promise<string[]> => {\n      const url = `${ONELAKE}/${workspaceId}?resource=filesystem&recursive=false&directory=${encodeURIComponent(directory)}`;\n      const r = await fetch(url, { headers: { Authorization: `Bearer ${ctx.Tokens.Storage}` } });\n      if (!r.ok) throw new Error(`OneLake listing failed for ${directory}: HTTP ${r.status}`);\n      const body = (await r.json()) as { paths?: { name: string; isDirectory?: string }[] };\n      return (body.paths ?? []).filter((p) => p.isDirectory === 'true').map((p) => p.name.split('/').pop() ?? '');\n    };\n    const out: { schema: string; table: string }[] = [];\n    for (const schema of await list(`${lakehouseId}/Tables`)) {\n      for (const table of await list(`${lakehouseId}/Tables/${schema}`)) out.push({ schema, table });\n    }\n    return out;\n  },\n  [],\n)",
       "capabilities": []
     }
   ],

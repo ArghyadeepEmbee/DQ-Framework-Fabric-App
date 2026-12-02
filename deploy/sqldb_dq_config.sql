@@ -18,6 +18,7 @@ CREATE TABLE dbo.dataset_edit (
   table_name NVARCHAR(200) NOT NULL, layer NVARCHAR(20), domain NVARCHAR(100),
   primary_key NVARCHAR(200), owner_email NVARCHAR(200), sla_hours INT,
   load_date_column NVARCHAR(100), pii_columns NVARCHAR(400), is_active BIT NOT NULL DEFAULT 1,
+  workspace_id NVARCHAR(100), lakehouse_id NVARCHAR(100),
   modified_by NVARCHAR(200), modified_at DATETIME2 DEFAULT SYSUTCDATETIME(),
   applied BIT NOT NULL DEFAULT 0);
 GO

@@ -1,0 +1,11 @@
+dataset_id,lakehouse,schema_name,table_name,layer,domain,primary_key,owner_email,sla_hours,load_date_column,pii_columns,is_active,workspace_id,lakehouse_id
+gold.dim_customer,lh_crm,gold,customers,Gold,Customer,customer_id,crm.owner@example.com,168,,"customer_name,email,phone,pan,gstin",True,303a5057-f9d2-4294-bcf0-68195f2204a9,9b35d61b-3089-43fd-867d-1dbe46321aba
+bronze.sales_orders,lh_sales,bronze,orders,Bronze,Sales,order_id,sales.ops@example.com,24,load_date,,True,303a5057-f9d2-4294-bcf0-68195f2204a9,d596839f-ff04-4463-a46c-6aff822ebf89
+silver.sales_orders,lh_sales,silver,orders,Silver,Sales,order_id,sales.ops@example.com,24,load_date,,True,303a5057-f9d2-4294-bcf0-68195f2204a9,d596839f-ff04-4463-a46c-6aff822ebf89
+gold.fact_sales,lh_sales,gold,sales,Gold,Sales,sales_key,finance.data@example.com,24,load_date,,True,303a5057-f9d2-4294-bcf0-68195f2204a9,d596839f-ff04-4463-a46c-6aff822ebf89
+ref.country,lh_crm,ref,countries,Reference,Master Data,country_code,mdm.team@example.com,720,,,True,303a5057-f9d2-4294-bcf0-68195f2204a9,9b35d61b-3089-43fd-867d-1dbe46321aba
+lh_crm.silver.leads,lh_crm,silver,leads,Silver,,,crm.owner@example.com,24,,,True,303a5057-f9d2-4294-bcf0-68195f2204a9,9b35d61b-3089-43fd-867d-1dbe46321aba
+bronze.bronze_sales_orders,lh_dq,backup_v1,bronze_sales_orders,Bronze,,,,24,,,False,6d46ec7d-3f23-41a9-aca2-78efe8b12cc9,34f9e3f7-888c-4c9f-8034-f38cfeac0250
+lh_sales.silver.products,lh_sales,silver,products,Silver,,,,24,,,False,303a5057-f9d2-4294-bcf0-68195f2204a9,d596839f-ff04-4463-a46c-6aff822ebf89
+lh_dq_demo2.customers,lh_dq_demo2,dbo,customers,Silver,,,,24,,,True,,
+lh_dq_demo2.products,lh_dq_demo2,dbo,products,Silver,,,,24,,,False,,

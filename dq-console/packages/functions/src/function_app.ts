@@ -23,6 +23,7 @@ const TARGETS: Record<string, { id: string; jobType: 'Pipeline' | 'RunNotebook';
   },
   nb_dq_profile: { id: '5fe519b3-3ad4-4ecd-8856-060f89909869', jobType: 'RunNotebook', params: ['dataset_id'] },
   nb_dq_config_sync: { id: '', jobType: 'RunNotebook', params: [] }, // id resolved by name below
+  nb_dq_reporting: { id: '', jobType: 'RunNotebook', params: [] }, // rebuilds the score tables after app-started runs
 };
 
 type Ctx = RayfinContext<Record<string, never>, AudienceType.Fabric | AudienceType.Storage>;
@@ -101,11 +102,35 @@ udf.func(
   [],
 );
 
-/** Lakehouses in the DQ workspace (for the onboarding wizard). */
+// Workspaces the console may browse. DQ-Dev is the hub; spokes are added here on purpose, never taken from user input.
+const BROWSABLE: { id: string; name: string }[] = [
+  { id: WORKSPACE_ID, name: 'DQ-Dev' },
+  { id: '303a5057-f9d2-4294-bcf0-68195f2204a9', name: 'DQ-Sales' },
+];
+function assertBrowsable(workspaceId: string): void {
+  if (!BROWSABLE.some((w) => w.id === workspaceId)) throw new Error('This workspace is not on the console allow-list');
+}
+
+/** Workspaces the console can read data from (names are confirmed through the Fabric API when possible). */
+udf.func(
+  'listWorkspaces',
+  async (ctx: Ctx): Promise<{ id: string; name: string }[]> => {
+    const out: { id: string; name: string }[] = [];
+    for (const w of BROWSABLE) {
+      const res = await fabric(ctx, `/workspaces/${w.id}`);
+      if (res.ok) out.push({ id: w.id, name: ((await res.json()) as { displayName?: string }).displayName ?? w.name });
+    }
+    return out;
+  },
+  [],
+);
+
+/** Lakehouses in one allow-listed workspace (for the onboarding wizard). */
 udf.func(
   'listLakehouses',
-  async (ctx: Ctx): Promise<{ id: string; name: string }[]> => {
-    const res = await fabric(ctx, `/workspaces/${WORKSPACE_ID}/lakehouses`);
+  async (workspaceId: string, ctx: Ctx): Promise<{ id: string; name: string }[]> => {
+    assertBrowsable(workspaceId);
+    const res = await fabric(ctx, `/workspaces/${workspaceId}/lakehouses`);
     if (!res.ok) throw new Error(`Could not list lakehouses: HTTP ${res.status}`);
     const v = ((await res.json()) as { value: { id: string; displayName: string }[] }).value;
     return v.map((l) => ({ id: l.id, name: l.displayName })).sort((a, b) => a.name.localeCompare(b.name));
@@ -116,16 +141,17 @@ udf.func(
 /** Tables of one lakehouse as {schema, table}. Tries the tables API, then lists OneLake Tables/<schema>/. */
 udf.func(
   'listLakehouseTables',
-  async (lakehouseId: string, ctx: Ctx): Promise<{ schema: string; table: string }[]> => {
+  async (workspaceId: string, lakehouseId: string, ctx: Ctx): Promise<{ schema: string; table: string }[]> => {
+    assertBrowsable(workspaceId);
     if (!/^[0-9a-fA-F-]{36}$/.test(lakehouseId)) throw new Error('lakehouseId must be a GUID');
-    const api = await fabric(ctx, `/workspaces/${WORKSPACE_ID}/lakehouses/${lakehouseId}/tables`);
+    const api = await fabric(ctx, `/workspaces/${workspaceId}/lakehouses/${lakehouseId}/tables`);
     if (api.ok) {
       const v = ((await api.json()) as { data?: { name: string; schema?: string }[] }).data ?? [];
       return v.map((t) => ({ schema: t.schema || 'dbo', table: t.name }));
     }
     // fallback: OneLake directory listing (schema-enabled lakehouses)
     const list = async (directory: string): Promise<string[]> => {
-      const url = `${ONELAKE}/${WORKSPACE_ID}?resource=filesystem&recursive=false&directory=${encodeURIComponent(directory)}`;
+      const url = `${ONELAKE}/${workspaceId}?resource=filesystem&recursive=false&directory=${encodeURIComponent(directory)}`;
       const r = await fetch(url, { headers: { Authorization: `Bearer ${ctx.Tokens.Storage}` } });
       if (!r.ok) throw new Error(`OneLake listing failed for ${directory}: HTTP ${r.status}`);
       const body = (await r.json()) as { paths?: { name: string; isDirectory?: string }[] };

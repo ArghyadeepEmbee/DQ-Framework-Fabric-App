@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
-import { loadQuarantine, runAndWait, saveRemediation, type QuarantineRow } from './api';
+import { HOME_WORKSPACE_ID, loadQuarantine, runAndWait, saveRemediation, type QuarantineRow } from './api';
 import { useDq } from './store';
 import { Badge, ErrorCard, Loading } from './ui';
-import { applyEditsNow } from './Rules';
+import { applyEditsNow, autoSync } from './Rules';
 
 export function QuarantineView() {
   const d = useDq();
   const [loaded, setLoaded] = useState<{ key: string; rows: QuarantineRow[]; err: string } | null>(null);
   const [ds, setDs] = useState('ALL');
+  const [ws, setWs] = useState('ALL');
+  const [lh, setLh] = useState('ALL');
+  const [severity, setSeverity] = useState('ALL');
   const [rule, setRule] = useState('ALL');
   const [pending, setPending] = useState<Record<string, string>>({}); // key -> status saved, waiting for sync
   const [msg, setMsg] = useState('');
@@ -51,17 +54,27 @@ export function QuarantineView() {
   const rk = (q: QuarantineRow) => `${q.dataset_id}|${q.rule_id}|${q.record_key}`;
   const statusOf = (q: QuarantineRow) => pending[rk(q)] ?? q.remediation_status;
   const all = rows ?? [];
-  const list = all.filter((q) => (ds === 'ALL' || q.dataset_id === ds) && (rule === 'ALL' || q.rule_id === rule));
-  const rulesWithQ = [...new Set(all.filter((q) => ds === 'ALL' || q.dataset_id === ds).map((q) => q.rule_id))].sort();
-  const total = d.qcounts.filter((x) => ds === 'ALL' || x.dataset_id === ds).reduce((a, b) => a + b.n, 0);
-  const fixed = all.filter((q) => statusOf(q) === 'Fixed').length;
-  const sev = (q: QuarantineRow) => d.rules.find((r) => r.rule_id === q.rule_id)?.severity ?? '';
+  const sevOfRule = (ruleId: string) => d.rules.find((r) => r.rule_id === ruleId)?.severity ?? '';
+  const sev = (q: QuarantineRow) => sevOfRule(q.rule_id);
+  const wsOf = (x: { workspace_id: string }) => x.workspace_id || HOME_WORKSPACE_ID;
+  // cascading scope: workspace -> lakehouse -> dataset
+  const wsOptions = [...new Set(d.datasets.map(wsOf))];
+  const lhOptions = [...new Set(d.datasets.filter((x) => ws === 'ALL' || wsOf(x) === ws).map((x) => x.lakehouse))].sort();
+  const inScope = d.datasets.filter((x) => (ws === 'ALL' || wsOf(x) === ws) && (lh === 'ALL' || x.lakehouse === lh));
+  const scopeIds = new Set(inScope.map((x) => x.dataset_id));
+  const matches = (datasetId: string, ruleId: string) =>
+    scopeIds.has(datasetId) && (ds === 'ALL' || datasetId === ds) && (severity === 'ALL' || sevOfRule(ruleId) === severity);
+  const list = all.filter((q) => matches(q.dataset_id, q.rule_id) && (rule === 'ALL' || q.rule_id === rule));
+  const rulesWithQ = [...new Set(all.filter((q) => matches(q.dataset_id, q.rule_id)).map((q) => q.rule_id))].sort();
+  const total = d.qcounts.filter((x) => matches(x.dataset_id, x.rule_id)).reduce((a, b) => a + b.n, 0);
+  const fixed = list.filter((q) => statusOf(q) === 'Fixed').length;
 
   const setStatus = async (q: QuarantineRow, status: string) => {
     try {
       await saveRemediation(q.dataset_id, q.rule_id, q.record_key, status);
       setPending((p) => ({ ...p, [rk(q)]: status }));
-      d.toast(`${q.record_key} → ${status} · applies on the next sync`);
+      d.toast(`${q.record_key} → ${status} · applying…`);
+      autoSync(d.toast, d.reload);
     } catch (e) { d.toast(`Could not save: ${(e as Error).message}`); }
   };
   const view = (q: QuarantineRow) => {
@@ -77,8 +90,17 @@ export function QuarantineView() {
   return (
     <>
       <div className="toolbar">
+        <span className="muted">Workspace</span>
+        <select value={ws} onChange={(e) => { setWs(e.target.value); setLh('ALL'); setDs('ALL'); setRule('ALL'); }}>
+          <option value="ALL">All workspaces</option>{wsOptions.map((k) => <option key={k} value={k}>{d.workspaceName(k)}</option>)}</select>
+        <span className="muted">Lakehouse</span>
+        <select value={lh} onChange={(e) => { setLh(e.target.value); setDs('ALL'); setRule('ALL'); }}>
+          <option value="ALL">All lakehouses</option>{lhOptions.map((k) => <option key={k} value={k}>{k}</option>)}</select>
         <span className="muted">Dataset</span>
-        <select value={ds} onChange={(e) => { setDs(e.target.value); setRule('ALL'); }}>{['ALL', ...d.datasets.map((x) => x.dataset_id)].map((k) => <option key={k} value={k}>{k === 'ALL' ? 'All datasets' : k}</option>)}</select>
+        <select value={ds} onChange={(e) => { setDs(e.target.value); setRule('ALL'); }}>{['ALL', ...inScope.map((x) => x.dataset_id)].map((k) => <option key={k} value={k}>{k === 'ALL' ? 'All datasets' : k}</option>)}</select>
+        <span className="muted">Severity</span>
+        <select value={severity} onChange={(e) => { setSeverity(e.target.value); setRule('ALL'); }}>
+          <option value="ALL">All severities</option>{['Critical', 'Warning', 'Info'].map((k) => <option key={k}>{k}</option>)}</select>
         <span className="muted">Rule</span>
         <select value={rule} onChange={(e) => setRule(e.target.value)}><option value="ALL">All rules</option>{rulesWithQ.map((k) => <option key={k}>{k}</option>)}</select>
         <span style={{ flex: 1 }} />

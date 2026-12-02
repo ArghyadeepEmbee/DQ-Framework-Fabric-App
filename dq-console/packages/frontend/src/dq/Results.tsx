@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { loadQuarantine, loadResults, runAndWait, type QuarantineRow, type ResultRow } from './api';
-import { CHECKS, paramText, parseParams } from './catalog';
+import { loadQuarantine, loadResults, rebuildReports, runAndWait, type QuarantineRow, type ResultRow } from './api';
+import { CHECKS, paramText, parseParams, suggestedFix } from './catalog';
 import { useDq, weightOf } from './store';
 import { Badge, ErrorCard, Loading, PassBar, Ring, StatusBadge, TABLE_TYPES, ago, fmt } from './ui';
 import { act } from './DqApp';
@@ -39,7 +39,14 @@ export function ResultsView({ dsId, setDsId, selRule, setSelRule, onOpenQuaranti
       setRunMsg('Starting nb_dq_engine…');
       runAndWait('nb_dq_engine', { dataset_id: ds.dataset_id, pipeline_run_id: 'dq-console', load_filter: '', as_of_ts: '', fail_on_critical: 'false' },
         (s) => setRunMsg(`nb_dq_engine: ${s}`))
-        .then((j) => { setRunMsg(`nb_dq_engine ${j.status}${j.failureMessage ? ` — ${j.failureMessage}` : ''}. Refresh the model to see new numbers.`); void d.reload(); })
+        .then(async (j) => {
+          if (j.status !== 'Completed') { setRunMsg(`nb_dq_engine ${j.status}${j.failureMessage ? ` — ${j.failureMessage}` : ''}`); return; }
+          setRunMsg('nb_dq_engine Completed. Rebuilding the reporting tables (nb_dq_reporting)…');
+          const rb = await rebuildReports((s) => setRunMsg(`nb_dq_reporting: ${s}`));
+          await new Promise((r) => setTimeout(r, 6000)); // let the DQ Model pick up the new table versions
+          setRunMsg(rb.status === 'Completed' ? 'Done. Results and Overview are up to date.' : `nb_dq_reporting ${rb.status}${rb.failureMessage ? ` — ${rb.failureMessage}` : ''}`);
+          await d.reload();
+        })
         .catch((e) => setRunMsg(`Could not run: ${e.message}`));
     };
     window.addEventListener('dq-act', h);
@@ -164,6 +171,16 @@ function RuleDrawer({ res, detail, passed, table, runId, onQuarantine, onEdit }:
                 return <tr key={r.record_key}><td className="mono">{r.record_key}</td><td className="mono">{v}</td><td><Badge cls={r.remediation_status}>{r.remediation_status}</Badge></td></tr>;
               })}</tbody></table></>
         ) : <p className="muted">{table ? 'Table-level check: no row-level records are quarantined.' : 'No failing records.'}</p>}
+        {!passed && (() => {
+          const fix = suggestedFix(res.check_type, res.column_name, params, { failed: res.records_failed, checked: res.records_checked, metric: res.metric_value });
+          return (
+            <div className="card" style={{ marginTop: 16, background: 'var(--brandSoft)', borderColor: 'var(--brand)' }}>
+              <h3 style={{ fontSize: 13, margin: '0 0 6px' }}>Suggested fix</h3>
+              <div style={{ marginBottom: 6 }}><b>Why it failed:</b> {fix.cause}</div>
+              <ol style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>{fix.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+            </div>
+          );
+        })()}
         <h3 style={{ fontSize: 13, margin: '16px 0 6px' }}>Generated check</h3>
         <pre className="json">{`${ck ? ck.code(res.column_name, params) : res.check_type}\n\n# row fails when the expression is True\n# rule ${res.rule_id}, severity ${res.severity}, threshold ${res.threshold_pct}%`}</pre>
       </div>

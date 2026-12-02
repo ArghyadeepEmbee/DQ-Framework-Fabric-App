@@ -2,7 +2,7 @@
 
 A **metadata-driven data quality framework** for Microsoft Fabric, plus **DQ Console**, a Fabric App to see results, manage rules and onboard datasets without touching code.
 
-> **Status:** `v1.0` (this branch line starts from it). Framework, pipelines, semantic model, dashboard and the DQ Console app are built and deployed to the `DQ-Dev` workspace. Version 2 (`v2-dev`) moves to a hub-and-spoke design: DQ-Dev checks data that lives in other workspaces. See [Roadmap](#roadmap).
+> **Status:** `v2-dev` (hub-and-spoke). `DQ-Dev` is the central workspace. It checks business data that lives in other workspaces (here `DQ-Sales`), keeps all rules and results in its own lakehouse `lh_dq`, and never writes to the source tables. `v1.0` (tag) is the earlier single-workspace version. See [Roadmap](#roadmap).
 
 ---
 
@@ -59,7 +59,7 @@ flowchart LR
     APP -- "writes edits" --> CFG
     CFG --> SYNC --> LH
     PIPE --> ENG
-    ENG -- "reads tables" --> DATA[(Business tables<br/>Bronze / Silver / Gold)]
+    ENG -- "reads by OneLake path" --> DATA[(DQ-Sales workspace<br/>lh_sales: bronze / silver / gold<br/>lh_crm: gold / ref)]
     ENG -- "results, scores, quarantine" --> LH
     LH --> MODEL --> DASH
     MODEL -- "DAX (read)" --> APP
@@ -70,7 +70,7 @@ flowchart LR
 Three ideas to keep in mind:
 
 1. **Rules are data.** They live in the `dq_rule` table and are read at run time.
-2. **The engine reads, it does not own.** It judges tables; the data team builds them.
+2. **The engine reads, it does not own.** It judges tables in any registered workspace and lakehouse; the data team builds them. The registry (`dq_dataset`) holds each table's `workspace_id`, `lakehouse_id`, schema and table, so a dataset can live anywhere the engine's identity can read.
 3. **The app is thin.** It shows results (DAX on the model), saves edits (SQL config database) and starts existing jobs. It never runs checks itself.
 
 ## Concepts in plain words
@@ -109,6 +109,7 @@ deploy/                          Scripts and definitions that deploy and run thi
   nb_dq_reporting.ipynb          Rebuilds the reporting tables
   nb_dq_maintenance.ipynb        Housekeeping on DQ tables
   sqldb_dq_config.sql            Schema of the config database the app writes to
+  migration/                     v2 migration scripts and verification results (backup, copy to DQ-Sales, repoint, compare)
   build_model.py / deploy_model.ps1     Direct Lake semantic model "DQ Model"
   build_report.py / deploy_report.ps1   Report "DQ Dashboard"
   deploy_pipelines.ps1, deploy_etl_notebooks.ps1, run_pipeline.ps1, run_adhoc.ps1, ...
@@ -173,9 +174,9 @@ A Fabric App built with the Rayfin SDK (React, Vite). It runs inside Fabric and 
 | Screen | What you can do |
 |---|---|
 | **Overview** | Overall score, blocked datasets, KPI cards, dataset cards with 14-day trend, top issues, score by dimension |
-| **Results** | Pick a dataset and run date; see every rule result; open a rule for sample keys, failing records and the generated check |
-| **Rules** | Filter, switch on/off, create and edit rules (all 18 check types, with parameters), retire; "Apply edits now" |
-| **Datasets** | All monitored tables; **Onboard dataset** wizard: lakehouse, table, profile, suggested rules, add |
+| **Results** | Pick a dataset and run date; see every rule result; open a rule for sample keys, failing records, a **suggested fix** (why it failed and what to do), and the generated check |
+| **Rules** | Filter, switch on/off, create and edit rules (all 18 check types, with parameters), retire. Saves are applied automatically a few seconds later; "Apply edits now" runs the sync on demand |
+| **Datasets** | All monitored tables with their workspace; **Onboard dataset** wizard: **workspace, lakehouse, table**, profile, suggested rules, add |
 | **Quarantine** | Review failing records; mark *Fixed*, *In review*, *Accepted*; view the record |
 | **Run & schedule** | Start checks for selected datasets (all datasets start `pl_dq_master`, one dataset starts `nb_dq_engine`); see run history and the schedule |
 
@@ -183,7 +184,7 @@ A Fabric App built with the Rayfin SDK (React, Vite). It runs inside Fabric and 
 
 - `dqmodel` connector: DAX queries on **DQ Model** (delegated, runs as the signed-in user; each user needs *Build* permission on the model).
 - `dqconfig` connector: creates rows in the config database (`sqldb_dq_config`) as the app identity.
-- Functions (`packages/functions`): `runItem`, `getJob` (start and poll an allow-listed pipeline or notebook), `listLakehouses`, `listLakehouseTables`.
+- Functions (`packages/functions`): `runItem`, `getJob` (start and poll an allow-listed pipeline or notebook), `listWorkspaces`, `listLakehouses`, `listLakehouseTables`. Only workspaces on the allow-list in `function_app.ts` can be browsed (DQ-Dev and DQ-Sales); add a spoke there on purpose.
 - Only these targets can be started: `pl_dq_orchestrator`, `pl_dq_gate_demo`, `pl_dq_master`, `nb_dq_engine`, `nb_dq_profile`, `nb_dq_config_sync`.
 
 ## Reporting: DQ Model and dashboard
@@ -351,7 +352,7 @@ Fabric item names and ids are in `dq-console/docs/fabric-ids.md`. Keep that file
 | `git push` is refused | The remote has history that is not in your clone. Fetch and merge first. |
 ## Known limitations
 
-- **Single data location (v1):** the monitored demo tables are in `lh_dq`. The engine can already read other lakehouses in the same workspace (`workspace-local` names), but a full cross-workspace run is not built yet.
+- **Access for cross-workspace reads:** the identity that runs the notebooks (a person today) needs read access to each spoke workspace; the app's own identity needs it too for the wizard's workspace, lakehouse and table lists. The framework never writes to a spoke, except that the sample Bronze to Silver to Gold steps write the demo tables in DQ-Sales.
 - **Edits apply on sync**, not instantly. Use **Apply edits now** or wait for the next pipeline run.
 - **Fabric Apps is a preview feature.** Behaviour and limits may change.
 - **Identity:** the pipelines' Teams and Invoke-pipeline connections are owned by a person. A service account is the longer-term fix.
@@ -362,16 +363,21 @@ Fabric item names and ids are in `dq-console/docs/fabric-ids.md`. Keep that file
 
 **v2 (`v2-dev`): hub and spoke**
 
-- `DQ-Dev` stays the central workspace for rules, results, the app and pipelines.
-- Business data moves to a separate workspace (for example `DQ-Sales`) with lakehouses such as `lh_sales` and `lh_crm`. The layer is a schema (`bronze`, `silver`, `gold`, `ref`) instead of part of the table name.
-- The registry (`dq_dataset`) gets `workspace_id` and `lakehouse_id`; the engine reads other workspaces by OneLake path and never writes to them.
-- The onboarding wizard adds a **Workspace** step: workspace, lakehouse, table.
-- Rule edits in the app apply automatically after saving.
-- A suggested fix per failed rule in the Results drawer.
-- Deployed-app sign-in verified end to end.
+Done:
+- `DQ-Dev` is the central hub. Business data moved to the `DQ-Sales` workspace (`lh_sales` with schemas `bronze`, `silver`, `gold`; `lh_crm` with `gold` and `ref`).
+- The registry (`dq_dataset`) holds `workspace_id` and `lakehouse_id`; the engine reads by OneLake path. All 53 rules were verified to give identical results on the DQ-Sales copies.
+- The sample pipeline reads and writes the DQ-Sales tables through the registry, and the gate was re-tested (14 Nov passes, 27 Nov blocks at Silver).
+- The wizard has a Workspace step; saves are applied automatically; failed rules show a suggested fix.
 
+Next:
+- Rename the dataset ids to match the new table names (history in about ten tables would be rewritten after a backup).
+- Remove the old copies in `lh_dq` once everything has run cleanly (a `backup_v1` schema holds a copy of every table).
+- Replace the personal pipeline connections with a service account, and add Uday to alerts.
+- Move the hard-coded workspace ids into one configuration file.
 ## Contributing
 
 Work on `v2-dev` (or a feature branch from it). Keep secrets out of Git: `.env`, `local.settings.json` and `rayfin/.env*` are ignored. Pipeline changes belong in `deploy/*.json`.
+
+
 
 

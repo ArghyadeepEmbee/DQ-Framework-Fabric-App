@@ -1,0 +1,19 @@
+dimension,check_type,level,description,params_example,default_threshold,default_severity
+Completeness,not_null,row,Null/blank % in a column,{},100% pass,Critical
+Completeness,row_count_min,table,Expected records arrived,"{""min"":1}",>= 1 row,Critical
+Uniqueness,unique,row,Duplicate primary/business keys (comma-separated columns allowed),{},100% pass,Critical
+Uniqueness,duplicate_rows,row,Exact duplicate records (full-row hash),"{""exclude"":[""load_ts""]}",100% pass,Warning
+Validity,data_type,row,Value castable to expected type,"{""type"":""decimal(12,2)""}",100% pass,Critical
+Validity,regex,row,Format / pattern,"{""pattern"":""^[A-Z]{5}[0-9]{4}[A-Z]$""}",>= 99%,Warning
+Validity,allowed_values,row,Value in a list,"{""values"":[""Open"",""Closed""]}",100% pass,Warning
+Validity,range,row,Min/max bounds,"{""min"":0,""max"":120}",>= 99.5%,Warning
+Accuracy,reference_match,row,Value exists in master/reference table,"{""ref_dataset"":""ref.country"",""ref_column"":""country_code""}",100% pass,Warning
+Consistency,cross_column,row,Logical rule across columns,"{""expr"":""end_date >= start_date""}",100% pass,Warning
+Referential integrity,foreign_key,row,Orphan keys vs parent table,"{""ref_dataset"":""gold.dim_customer"",""ref_column"":""customer_id""}",100% pass,Critical
+Timeliness,freshness,table,Latest load/event time within SLA,"{""sla_hours"":24}",Within SLA,Critical
+Volume,volume_change,table,Row count vs previous N-day average,"{""date_col"":""load_date"",""window"":7,""pct"":20}",+/-20%,Warning
+Schema,schema_drift,table,"Columns added/removed, type changes vs registered schema","{""expected"":{""col"":""type""}}",No change,Critical
+Reconciliation,recon_count,table,Source vs target row counts,"{""source_dataset"":""bronze.x"",""tolerance_pct"":0}",0 variance,Critical
+Reconciliation,recon_sum,table,Source vs target totals,"{""source_dataset"":""silver.x"",""source_column"":""amount"",""tolerance_pct"":0}",0 variance,Critical
+Statistical,anomaly_zscore,table,Daily metric shift vs previous N days (z-score),"{""date_col"":""load_date"",""metric_col"":""amount"",""agg"":""avg"",""window"":7,""z"":3}",z <= 3,Info
+Business rule,custom_sql,row,Any SQL predicate that must hold,"{""expr"":""discount_pct <= 30""}",100% pass,Configurable

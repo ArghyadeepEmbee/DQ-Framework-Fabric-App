@@ -1,0 +1,106 @@
+{
+  "sync1": "{\"applied\": 1, \"refused\": 0, \"superseded\": 0}",
+  "registry_after_sync1": [
+    {
+      "dataset_id": "lh_crm.silver.leads",
+      "lakehouse": "lh_crm",
+      "schema_name": "silver",
+      "table_name": "leads",
+      "layer": "Silver",
+      "domain": null,
+      "primary_key": null,
+      "owner_email": "crm.owner@example.com",
+      "sla_hours": 24,
+      "load_date_column": null,
+      "pii_columns": null,
+      "is_active": false,
+      "workspace_id": "303a5057-f9d2-4294-bcf0-68195f2204a9",
+      "lakehouse_id": "9b35d61b-3089-43fd-867d-1dbe46321aba"
+    }
+  ],
+  "profile_run": "",
+  "profile_columns": [
+    "email",
+    "source",
+    "phone",
+    "name",
+    "created_date",
+    "lead_id",
+    "load_ts"
+  ],
+  "sync2": "{\"applied\": 5, \"refused\": 0, \"superseded\": 0}",
+  "rules_in_dq_rule": [
+    {
+      "rule_id": "R-LEA-003",
+      "check_type": "regex",
+      "severity": "Warning",
+      "is_active": true,
+      "modified_by": "e2e-test"
+    },
+    {
+      "rule_id": "R-LEA-004",
+      "check_type": "row_count_min",
+      "severity": "Critical",
+      "is_active": true,
+      "modified_by": "e2e-test"
+    },
+    {
+      "rule_id": "R-LEA-001",
+      "check_type": "not_null",
+      "severity": "Critical",
+      "is_active": true,
+      "modified_by": "e2e-test"
+    },
+    {
+      "rule_id": "R-LEA-002",
+      "check_type": "unique",
+      "severity": "Critical",
+      "is_active": true,
+      "modified_by": "e2e-test"
+    }
+  ],
+  "registry_final": [
+    {
+      "dataset_id": "lh_crm.silver.leads",
+      "lakehouse": "lh_crm",
+      "schema_name": "silver",
+      "table_name": "leads",
+      "workspace_id": "303a5057-f9d2-4294-bcf0-68195f2204a9",
+      "lakehouse_id": "9b35d61b-3089-43fd-867d-1dbe46321aba",
+      "is_active": true
+    }
+  ],
+  "engine": "{\"run_id\": \"85f5652c-aa85-4811-8561-fd1e24c44aeb\", \"dataset_id\": \"lh_crm.silver.leads\", \"load_filter\": \"\", \"status\": \"Failed\", \"dq_score\": 99.69, \"rating\": \"Poor\", \"critical_failed_rules\": [\"R-LEA-002\"], \"rules_total\": 4, \"rules_failed\": 1, \"gate\": \"BLOCK\"}",
+  "log": [
+    {
+      "item_key": "lh_crm.silver.leads",
+      "outcome": "Applied",
+      "message": ""
+    },
+    {
+      "item_key": "lh_crm.silver.leads",
+      "outcome": "Applied",
+      "message": ""
+    },
+    {
+      "item_key": "R-LEA-001",
+      "outcome": "Applied",
+      "message": ""
+    },
+    {
+      "item_key": "R-LEA-002",
+      "outcome": "Applied",
+      "message": ""
+    },
+    {
+      "item_key": "R-LEA-003",
+      "outcome": "Applied",
+      "message": ""
+    },
+    {
+      "item_key": "R-LEA-004",
+      "outcome": "Applied",
+      "message": ""
+    }
+  ]
+}

@@ -15,7 +15,7 @@ if str(clear_history).lower() == "true":
 
 datasets = [r.asDict() for r in spark.table("dq_dataset").filter("is_active").orderBy("dataset_id").collect()]
 incremental = [d for d in datasets if d["load_date_column"]]
-all_dates = sorted({r[0] for d in incremental for r in spark.table(table_ref(d)).select(d["load_date_column"]).distinct().collect()})
+all_dates = sorted({r[0] for d in incremental for r in read_dataset(d).select(d["load_date_column"]).distinct().collect()})
 dates = all_dates[-days_back:]
 print("load dates:", dates[0], "->", dates[-1])
 
