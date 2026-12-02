@@ -143,8 +143,13 @@ export async function loadQuarantine(runIds: string[]): Promise<QuarantineRow[]>
     record_json: str(r.record_json), failure_reason: str(r.failure_reason), remediation_status: str(r.remediation_status) || 'New', run_date: dateKey(r.run_date) }));
 }
 
-export async function loadQuarantineCounts(): Promise<{ dataset_id: string; rule_id: string; n: number }[]> {
+/** Open quarantine records: only the newest run of each dataset (older runs repeat the same bad rows) and not Fixed/Accepted. */
+export async function loadQuarantineCounts(latestRunIds: string[]): Promise<{ dataset_id: string; rule_id: string; n: number }[]> {
+  if (!latestRunIds.length) return [];
+  const list = latestRunIds.map(q).join(',');
   const rows = await dax(`EVALUATE TOPN(500, SUMMARIZECOLUMNS(dq_quarantine[dataset_id], dq_quarantine[rule_id],
+    FILTER(ALL(dq_quarantine[run_id], dq_quarantine[remediation_status]), dq_quarantine[run_id] IN {${list}}
+      && NOT(dq_quarantine[remediation_status] IN {"Fixed", "Accepted"})),
     "n", COUNTROWS(dq_quarantine)), [n], DESC)`);
   return rows.map((r) => ({ dataset_id: str(r['dq_quarantine[dataset_id]'] ?? r.dataset_id), rule_id: str(r['dq_quarantine[rule_id]'] ?? r.rule_id), n: num(r.n ?? r['[n]']) }));
 }

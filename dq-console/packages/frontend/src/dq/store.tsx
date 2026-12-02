@@ -41,15 +41,15 @@ export function useDqData(): Omit<Store, 'toast' | 'openDrawer' | 'closeDrawer' 
   const [error, setError] = useState('');
 
   const fetchAll = useCallback(async (): Promise<Data> => {
-    const [datasets, rules, scores, dims, qcounts, workspaces] = await Promise.all([
-      loadDatasets(), loadRules(), loadScores(), loadDimensions(), loadQuarantineCounts().catch(() => []),
+    const [datasets, rules, scores, dims, workspaces] = await Promise.all([
+      loadDatasets(), loadRules(), loadScores(), loadDimensions(),
       listWorkspaces().catch(() => [] as { id: string; name: string }[]),
     ]);
     // latest run per dataset (scores are sorted most recent first)
     const seen = new Set<string>();
     const latestIds: string[] = [];
     for (const s of scores) if (!seen.has(s.dataset_id)) { seen.add(s.dataset_id); latestIds.push(s.run_id); }
-    const latestResults = await loadResults(latestIds);
+    const [latestResults, qcounts] = await Promise.all([loadResults(latestIds), loadQuarantineCounts(latestIds).catch(() => [])]);
     return { datasets, rules, scores, dims, latestResults, qcounts, workspaces };
   }, []);
 
