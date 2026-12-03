@@ -5,11 +5,11 @@ All scripts are idempotent: they update an item if it exists, create it otherwis
 
 | File | What it does |
 |---|---|
-| `pl_dq_gate.json` | Universal gate for one dataset: `DQ check` (nb_dq_engine, fail_on_critical=false) -> if gate = PASS the run succeeds, else `Teams - gate blocked` then `Stop - gate blocked` (Fail, message lists the Critical rules). Parameters `dataset_id`, `load_filter`, `as_of_ts`. |
+| `pl_dq_gate_demo.json` | Step 10 gate: `DQ Silver` (nb_dq_engine, fail_on_critical=false) -> If gate = PASS -> `Publish to Gold` (Wait stand-in) else `Stop pipeline` (Fail, message lists the Critical rules). Parameter `load_date`. |
 | `pl_dq_master.json` | Lookup `dq_dataset` -> Filter `is_active` -> ForEach (sequential) nb_dq_engine -> `Rebuild reporting tables` (nb_dq_reporting). Optional params `load_date` (applied only to tables that have a `load_date_column`) and `as_of_ts`. |
 | `nb_dq_reporting.ipynb` | `%run nb_dq_lib` + `build_reporting()`, so dq_score_daily / dq_dimension_daily / dq_rule_coverage stay current after pipeline runs. |
 | `deploy_pipelines.ps1` | Creates nb_dq_reporting (once) and creates/updates both pipelines, filling in workspace, notebook and Lakehouse ids. |
-| `run_pipeline.ps1` | Runs a pipeline with parameters and waits. `.\run_pipeline.ps1 -Name pl_dq_gate -Parameters @{ dataset_id = "lh_retail.orders" }` |
+| `run_pipeline.ps1` | Runs a pipeline with parameters and waits. `.\run_pipeline.ps1 -Name pl_dq_gate_demo -Parameters @{ load_date = "2026-11-14" }` |
 | `build_model.py` / `deploy_model.ps1` | Step 11 Direct Lake semantic model **DQ Model**: 8 tables, relationships, 7 measures. Refreshes it and prints a DAX smoke test. |
 | `build_report.py` / `deploy_report.ps1` | Step 11 report **DQ Dashboard** (PBIR): Executive, Dimensions, Table detail, Failed records, Rule inventory. |
 

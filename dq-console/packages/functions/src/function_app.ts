@@ -14,6 +14,7 @@ const ONELAKE = 'https://onelake.dfs.fabric.microsoft.com';
 
 const TARGETS: Record<string, { id: string; jobType: 'Pipeline' | 'RunNotebook'; params: string[] }> = {
   pl_dq_orchestrator: { id: '41085113-2d2f-490f-9cf4-80d2f488e3ef', jobType: 'Pipeline', params: ['load_date'] },
+  pl_dq_gate_demo: { id: 'bdacd17f-7d1a-4804-a2e5-0133201f39ae', jobType: 'Pipeline', params: ['load_date'] },
   pl_dq_gate: { id: '78c1d199-87fe-4d0f-b69a-c7abcd1038b7', jobType: 'Pipeline', params: ['dataset_id', 'load_filter', 'as_of_ts'] },
   pl_dq_master: { id: '7c3b99eb-6f44-48ad-9a63-34ca458c6ece', jobType: 'Pipeline', params: ['load_date', 'as_of_ts'] },
   nb_dq_engine: {

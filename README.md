@@ -51,7 +51,7 @@ flowchart LR
       SYNC[nb_dq_config_sync]
       LH[(lh_dq lakehouse<br/>dq_dataset, dq_rule, dq_run,<br/>dq_result, dq_quarantine, ...)]
       ENG[nb_dq_engine / nb_dq_lib]
-      PIPE[pl_dq_orchestrator<br/>pl_dq_master, pl_dq_gate]
+      PIPE[pl_dq_orchestrator<br/>pl_dq_gate_demo, pl_dq_master]
       MODEL[DQ Model<br/>Direct Lake]
       DASH[DQ Dashboard<br/>Power BI]
     end
@@ -98,10 +98,13 @@ dq_fabric_pack/dq_fabric_pack/   Core framework (original pack)
   dq_data/source/                synthetic demo tables (CSV)
   tests/                         local tests (independent pandas check of the engine)
 deploy/                          Scripts and definitions that deploy and run things in DQ-Dev
-  pl_dq_gate.json                Universal gate for ONE dataset (any workspace): runs the engine, PASS or BLOCK
+  pl_dq_gate_demo.json           Gate pipeline: Bronze -> Silver -> Gold with checks and gates
   pl_dq_master.json              Sync config, check every active dataset, rebuild reporting
   pl_dq_orchestrator.json        Daily entry point: gate pipeline, then master pipeline
   nb_dq_config_sync.py           Applies app edits to the rule/dataset tables
+  nb_dq_transform_silver.py      Sample data step: Bronze -> Silver
+  nb_dq_publish_gold.py          Sample data step: Silver -> Gold
+  nb_dq_add_day.py               Adds a synthetic load day (clean or incident)
   nb_dq_demo2_data.py            Creates a second demo lakehouse with dummy tables
   nb_dq_reporting.ipynb          Rebuilds the reporting tables
   nb_dq_maintenance.ipynb        Housekeeping on DQ tables
@@ -152,7 +155,8 @@ dq-console/                      The Fabric App (React + Vite, Rayfin SDK)
 | Pipeline | Purpose |
 |---|---|
 | `pl_dq_orchestrator` | **Daily entry point, scheduled 11:30 India Standard Time.** Resolves the load date (today if empty), runs the gate pipeline, then the master pipeline (even if the gate blocked), and ends Failed if the gate blocked. |
-| `pl_dq_gate` | Parameters `dataset_id`, `load_filter`, `as_of_ts`. Runs nb_dq_engine for that dataset: PASS succeeds, BLOCK (a Critical rule failed) posts to Teams and fails the run. A client pipeline calls it before the step that must not run on bad data. Works for any registered dataset. |
+| `pl_dq_gate_demo` | Per load date: DQ Bronze, gate, Transform to Silver, DQ Silver, gate, Publish to Gold, DQ Gold, gate. A block posts to Teams and fails the run. |
+| `pl_dq_gate` | Universal gate for ONE dataset (any workspace, any layer): parameters `dataset_id`, `load_filter`, `as_of_ts`. Runs nb_dq_engine; PASS succeeds, BLOCK posts to Teams and fails the run. Use it from any client pipeline. |
 | `pl_dq_master` | Sync config edits, look up active datasets, run the engine for each, rebuild the reporting tables. Never blocks. |
 
 ```
@@ -182,7 +186,7 @@ A Fabric App built with the Rayfin SDK (React, Vite). It runs inside Fabric and 
 - `dqmodel` connector: DAX queries on **DQ Model** (delegated, runs as the signed-in user; each user needs *Build* permission on the model).
 - `dqconfig` connector: creates rows in the config database (`sqldb_dq_config`) as the app identity.
 - Functions (`packages/functions`): `runItem`, `getJob` (start and poll an allow-listed pipeline or notebook), `listWorkspaces`, `listLakehouses`, `listLakehouseTables`. Only workspaces on the allow-list in `function_app.ts` can be browsed (DQ-Dev and DQ-Sales); add a spoke there on purpose.
-- Only these targets can be started: `pl_dq_orchestrator`, `pl_dq_gate`, `pl_dq_master`, `nb_dq_engine`, `nb_dq_profile`, `nb_dq_config_sync`, `nb_dq_reporting`.
+- Only these targets can be started: `pl_dq_orchestrator`, `pl_dq_gate_demo`, `pl_dq_master`, `nb_dq_engine`, `nb_dq_profile`, `nb_dq_config_sync`.
 
 ## Reporting: DQ Model and dashboard
 
@@ -231,6 +235,7 @@ Follow `dq_fabric_pack/dq_fabric_pack/README.md`:
 
 ```powershell
 cd deploy
+.\deploy_etl_notebooks.ps1        # nb_dq_transform_silver, nb_dq_publish_gold
 .\deploy_pipelines.ps1            # gate demo, master, orchestrator
 .\deploy_model.ps1                # DQ Model (refreshes and runs a DAX smoke test)
 .\deploy_report.ps1               # DQ Dashboard
@@ -261,7 +266,7 @@ Item ids are listed in `dq-console/docs/fabric-ids.md`.
 
 ```powershell
 # Run a pipeline and wait (prints each activity's result)
-.\run_pipeline.ps1 -Name pl_dq_gate -Parameters @{ dataset_id = "lh_retail.orders"; load_filter = "load_date = '2026-12-02'" }
+.\run_pipeline.ps1 -Name pl_dq_gate_demo -Parameters @{ load_date = "2026-11-14" }
 
 # Add one synthetic load day to the demo data (clean or incident)
 .\run_add_day.ps1 -LoadDate 2026-11-26 -Scenario clean
@@ -313,7 +318,7 @@ Synthetic data only. It covers 9 to 22 Nov 2026, plus 26 Nov (clean) and 27 Nov 
 | Pipeline | Parameters |
 |---|---|
 | `pl_dq_orchestrator` | `load_date` (empty = today in India time) |
-| `pl_dq_gate` | `dataset_id`, `load_filter`, `as_of_ts` |
+| `pl_dq_gate_demo` | `load_date` |
 | `pl_dq_master` | `load_date` (optional), `as_of_ts` (optional) |
 
 **Rule columns (`dq_rule`):** `rule_id`, `dataset_id`, `column_name`, `dimension`, `check_type`, `params_json`, `threshold_pct`, `severity`, `is_active`, `description`, `version`.
@@ -328,7 +333,7 @@ Fabric item names and ids are in `dq-console/docs/fabric-ids.md`. Keep that file
 | Engine, locally with a local Spark session | `python dq_fabric_pack/dq_fabric_pack/tests/local_test.py` |
 | Independent recheck of row-level rules (pandas) | `python dq_fabric_pack/dq_fabric_pack/tests/verify.py` |
 | App: types, build, lint, unit tests | `npm run typecheck`, `npm run build`, `npm run lint`, `npm test` (in `dq-console`) |
-| Gate pass on a clean day | `.\run_pipeline.ps1 -Name pl_dq_gate -Parameters @{ dataset_id = "lh_retail.orders"; load_filter = "load_date = '2026-12-02'" }` (expect Succeeded) |
+| Gate pass on a clean day | `.\run_pipeline.ps1 -Name pl_dq_gate_demo -Parameters @{ load_date = "2026-11-14" }` (expect Succeeded) |
 | Gate block on a bad day | Same with `2026-11-27` (expect Failed at Silver and a Teams message) |
 
 ## Troubleshooting

@@ -98,11 +98,14 @@ export function RunView() {
 
   const history = d.scores.slice(0, 8);
   const PIPES = [
-    { target: 'pl_dq_orchestrator', label: 'Run full daily process', sub: 'What the 11:30 schedule runs: today’s checks on every dataset + reports', pri: true, date: true,
-      tip: 'Runs pl_dq_orchestrator, the same thing the 11:30 schedule runs. It uses the load date below (today, India time, if empty) and starts pl_dq_master: applies rule edits, checks every active dataset in any workspace (tables with a load-date column are checked for that day only), then rebuilds the score tables. It only reads and checks; it never changes your data.',
-      warn: '' },
+    { target: 'pl_dq_orchestrator', label: 'Run full daily process', sub: 'Gate + checks + reports (what the 11:30 schedule runs)', pri: true, date: true,
+      tip: 'Runs pl_dq_orchestrator, the same thing the 11:30 schedule runs: first the sales gate pipeline (Bronze → Silver → Gold, a DQ check at each step and a Teams alert if one blocks), then the master pipeline (checks on every active dataset and the report rebuild). Uses the load date below (today, India time, if empty) and needs Bronze data for that date.',
+      warn: 'This runs the full daily process: it builds Silver and Gold for the load date and posts a Teams alert if a gate blocks. It can take a while. Continue?' },
+    { target: 'pl_dq_gate_demo', label: 'Run sales gate only', sub: 'Bronze → Silver → Gold with a quality check at each step', pri: false, date: true,
+      tip: 'Runs pl_dq_gate_demo only: checks Bronze, builds Silver, checks Silver, builds Gold, checks Gold. A Critical failure stops the flow before the next layer is built and posts to Teams. It does not check the other datasets and does not rebuild the reports.',
+      warn: 'This builds Silver and Gold sales data for the load date and posts a Teams alert if a gate blocks. Continue?' },
     { target: 'pl_dq_master', label: 'Check all datasets + refresh reports', sub: 'Same, but over the whole table (no load-date filter unless you pick one)', pri: false, date: false,
-      tip: 'Runs pl_dq_master directly: applies pending rule/dataset edits, checks every active dataset over all its rows (or only the load date below, if you pick one), then rebuilds the score tables so Overview updates.', warn: '' },
+      tip: 'Runs pl_dq_master only: applies pending rule/dataset edits, checks every active dataset over all its rows (or only the load date below, if you pick one), then rebuilds the score tables so Overview updates. It does not build Silver/Gold.', warn: '' },
   ];
 
   return (
@@ -122,7 +125,7 @@ export function RunView() {
           <span className="muted" style={{ fontSize: 12 }}>PASS or BLOCK for the one dataset ticked below</span>
         </div>
       </div>
-      <div className="hint" style={{ marginTop: 10 }}>These only read and check your data; they never change it. Progress appears in the output box below.</div>
+      <div className="hint" style={{ marginTop: 10 }}>Sample Bronze data covers 9 to 27 Nov 2026, so the full process and the sales gate fail for dates outside that range. Progress appears in the output box below.</div>
     </div>
     <div className="grid g2">
       <div className="card"><h3>Run checks on selected datasets</h3>
@@ -149,7 +152,7 @@ export function RunView() {
         <div className="card"><h3>Schedule</h3>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}><span className="switch on" aria-hidden /><span>Scheduled run is on</span></div>
           <div className="facts"><span>Pipeline</span><b className="mono">pl_dq_orchestrator</b><span>Repeat</span><b>Daily</b><span>Time</span><b>11:30 (India Standard Time)</b>
-            <span>Does</span><b>Checks on every dataset for the day, then the report rebuild</b></div>
+            <span>Does</span><b>Gate pipeline for the day, then master checks and reporting</b></div>
           <div className="hint" style={{ marginTop: 10 }}>The schedule is managed in Fabric (pipeline → Schedule). Editing it from here comes after Run is proven.</div>
         </div>
         <div className="card" style={{ marginTop: 16 }}><h3>Run history</h3>

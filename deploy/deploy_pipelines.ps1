@@ -2,7 +2,7 @@
 # Needs: az login (an account with Contributor or higher on the workspace).
 param(
     [string]$WorkspaceId = "6d46ec7d-3f23-41a9-aca2-78efe8b12cc9",
-    [string[]]$Pipelines = @("pl_dq_gate", "pl_dq_master", "pl_dq_orchestrator")
+    [string[]]$Pipelines = @("pl_dq_gate_demo", "pl_dq_gate", "pl_dq_master", "pl_dq_orchestrator")
 )
 $ErrorActionPreference = "Stop"
 $api = "https://api.fabric.microsoft.com/v1"
@@ -40,14 +40,21 @@ if (-not $reporting) {
 $sync = ($items | Where-Object { $_.type -eq "Notebook" -and $_.displayName -eq "nb_dq_config_sync" }).id
 if (-not $sync) { throw "nb_dq_config_sync not found in workspace - deploy it first (run_adhoc.ps1 -Name nb_dq_config_sync -Keep)" }
 
-# the orchestrator invokes pl_dq_master by id, so it must exist first (list order creates it first)
+# layer-promotion notebooks used by pl_dq_gate_demo (deploy them with deploy_etl_notebooks.ps1)
+$transform = ($items | Where-Object { $_.type -eq "Notebook" -and $_.displayName -eq "nb_dq_transform_silver" }).id
+$gold = ($items | Where-Object { $_.type -eq "Notebook" -and $_.displayName -eq "nb_dq_publish_gold" }).id
+if (-not $transform -or -not $gold) { throw "nb_dq_transform_silver / nb_dq_publish_gold not found - run deploy_etl_notebooks.ps1 first" }
+
+# the orchestrator invokes the other two pipelines by id, so they must exist first (list order creates them first)
+$plGate = ($items | Where-Object { $_.type -eq "DataPipeline" -and $_.displayName -eq "pl_dq_gate_demo" }).id
 $plMaster = ($items | Where-Object { $_.type -eq "DataPipeline" -and $_.displayName -eq "pl_dq_master" }).id
-if ("pl_dq_orchestrator" -in $Pipelines -and -not $plMaster) { throw "Deploy pl_dq_master first" }
+if ("pl_dq_orchestrator" -in $Pipelines -and (-not $plGate -or -not $plMaster)) { throw "Deploy pl_dq_gate_demo and pl_dq_master first" }
 
 foreach ($name in $Pipelines) {
     $json = (Get-Content -Raw "$PSScriptRoot\$name.json").
         Replace("__WS__", $WorkspaceId).Replace("__NB_ENGINE__", $engine).Replace("__LH__", $lh).Replace("__NB_REPORTING__", $reporting).Replace("__NB_SYNC__", $sync).
-        Replace("__PL_MASTER__", $plMaster)
+        Replace("__NB_TRANSFORM__", $transform).Replace("__NB_GOLD__", $gold).
+        Replace("__PL_GATE__", $plGate).Replace("__PL_MASTER__", $plMaster)
     $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
     $definition = @{ parts = @(@{ path = "pipeline-content.json"; payload = $b64; payloadType = "InlineBase64" }) }
     $existing = $items | Where-Object { $_.type -eq "DataPipeline" -and $_.displayName -eq $name }
