@@ -10,6 +10,10 @@ There are three versions. Each has **code** (a Git tag) and, where it matters, *
 | **v2** | tag `v2-pre-revamp` (commit c2e97e9) | Hub-and-spoke. DQ-Dev is the hub, business data sits in other workspaces (DQ-Sales). Registry points at other workspaces, onboarding wizard, rule editing from the app, run buttons, quarantine filters. | `v3_run_history.zip` (the state just before the revamp) |
 | **v3** | branch `v2-dev`, tag `v3.0-demo-data` | Data revamp. Five plain datasets in `lh_retail` and `lh_marketing`, no bronze/silver/gold names, 24 rules, defects planted on purpose. Registry reset. | none needed (rebuilt by `deploy/nb_dq_demo_reset.py`) |
 
+### version not connected (tag `version-not-connected`, 3 Dec 2026)
+
+Complete backup of the app and both workspaces before the stage-rule / onboarding changes: the sales flow with plain names (orders_incoming -> orders_validated -> sales_report, stage labels Bronze / Silver / Gold), 84 rules, dashboard measures aligned with the app. Everything is in `archive/version-not-connected/` (item definitions, inventory, schedules, every table as CSV). Read its README for what is included and how to restore.
+
 ## What each backup file contains
 
 | File in `archive/` | Contents | Rows |
