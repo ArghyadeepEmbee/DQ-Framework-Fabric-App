@@ -125,7 +125,7 @@ export function RunView() {
           <span className="muted" style={{ fontSize: 12 }}>PASS or BLOCK for the one dataset ticked below</span>
         </div>
       </div>
-      <div className="hint" style={{ marginTop: 10 }}>Sample incoming orders cover 9 to 27 Nov 2026, so the full process and the sales gate fail for dates outside that range. Progress appears in the output box below.</div>
+      <div className="hint" style={{ marginTop: 10 }}>Sample incoming orders cover 9 to 28 Nov 2026, so the full process and the sales gate fail for dates outside that range. Progress appears in the output box below.</div>
     </div>
     <div className="grid g2">
       <div className="card"><h3>Run checks on selected datasets</h3>

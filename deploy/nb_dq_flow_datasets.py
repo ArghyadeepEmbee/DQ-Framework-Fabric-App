@@ -106,6 +106,10 @@ DATASETS = [
   "workspace_name": "DQ-Sales"
  }
 ]
+# the stage label (not part of any name): what the document's dq_dataset.layer column and the dashboard's "by layer" view use
+LAYER = {"lh_sales.orders_incoming": "Bronze", "lh_sales.orders_validated": "Silver", "lh_sales.sales_report": "Gold",
+         "lh_crm.customers": "Gold", "lh_crm.countries": "Reference", "lh_crm.leads": "Silver"}
+for _d in DATASETS: _d["layer"] = LAYER[_d["dataset_id"]]
 RULES = [
  {
   "rule_id": "R-INC-003",
