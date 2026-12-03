@@ -183,7 +183,7 @@ function RuleForm({ initial, defaultDataset }: { initial?: Rule; defaultDataset:
         <div className="row2">
           <div className="field"><label>Severity</label>
             <select value={f.severity} onChange={(e) => setF({ ...f, severity: e.target.value })}>{['Critical', 'Warning', 'Info'].map((s) => <option key={s}>{s}</option>)}</select>
-            <div className="hint">Critical failures stop promotion to Gold.</div></div>
+            <div className="hint">Critical failures stop the next step.</div></div>
           <div className="field"><label>Pass threshold %</label>
             <input type="number" min={0} max={100} step={0.1} value={f.threshold_pct} disabled={!!ck.table} onChange={(e) => setF({ ...f, threshold_pct: Number(e.target.value) })} />
             <div className="hint">{ck.table ? 'Table checks are pass / fail.' : 'Rule passes when at least this share of rows pass.'}</div></div>

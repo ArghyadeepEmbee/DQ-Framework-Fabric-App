@@ -20,14 +20,14 @@ d = dt.date.fromisoformat(LOAD_DATE)
 rng = np.random.default_rng(int(LOAD_DATE.replace("-", "")) + (7 if SCENARIO == "incident" else 0))
 
 # 1. idempotent: remove this load date if it was added before (all other days are untouched)
-for t in ("bronze.sales_orders", "silver.sales_orders", "gold.fact_sales"):
+for t in ("lh_sales.orders_incoming", "lh_sales.orders_validated", "lh_sales.sales_report"):
     DeltaTable.forPath(spark, path_of(t)).delete(f"load_date = '{LOAD_DATE}'")
 
-cust_ids = np.array([r[0] for r in rd("gold.dim_customer").where("customer_id is not null").select("customer_id").collect()])
-oid = int(rd("bronze.sales_orders").agg(F.max("order_id")).collect()[0][0][1:]) + 1
-skey = (rd("gold.fact_sales").agg(F.max("sales_key")).collect()[0][0] or 0) + 1
+cust_ids = np.array([r[0] for r in rd("lh_crm.customers").where("customer_id is not null").select("customer_id").collect()])
+oid = int(rd("lh_sales.orders_incoming").agg(F.max("order_id")).collect()[0][0][1:]) + 1
+skey = (rd("lh_sales.sales_report").agg(F.max("sales_key")).collect()[0][0] or 0) + 1
 
-# 2. Bronze: raw feed with the usual small defects
+# 2. Incoming: raw feed with the usual small defects
 n = int(BASE_ORDERS * rng.uniform(0.93, 1.07))
 o = pd.DataFrame({"order_id": [f"O{oid + i:08d}" for i in range(n)]})
 o["customer_id"] = rng.choice(cust_ids, n)
@@ -57,7 +57,7 @@ i = take(round(.004 * n))
 for k in i:                                                                                          # ship before order
     o.at[k, "ship_date"] = (dt.date.fromisoformat(o.at[k, "order_date"]) - dt.timedelta(days=int(rng.integers(1, 4)))).isoformat()
 i = take(round(.003 * n)); o.loc[i, "discount_pct"] = rng.integers(35, 61, len(i))                   # discount over 30
-i = take(1); o.loc[i, "order_id"] = None                                                             # null id (Silver drops it)
+i = take(1); o.loc[i, "order_id"] = None                                                             # null id (Validated drops it)
 
 key_dups = pd.DataFrame()
 if SCENARIO == "incident":
@@ -66,12 +66,12 @@ if SCENARIO == "incident":
     src["amount"] = np.round(src["amount"] * 1.01, 2); src["load_ts"] = src["load_ts"] + pd.Timedelta(minutes=55)
     key_dups = src
 exact = o.loc[rng.choice(np.setdiff1d(np.arange(n), used), size=round(.004 * n), replace=False)].copy()   # ingest retries
-bronze = pd.concat([o, key_dups, exact], ignore_index=True)
+incoming = pd.concat([o, key_dups, exact], ignore_index=True)
 
-# 3. Silver ETL stand-in: drop null ids and exact duplicates, +1h; Gold: drop null customers and key duplicates, +1h
-silver = bronze[bronze.order_id.notna()].drop_duplicates().copy()
-silver["load_ts"] = pd.to_datetime(silver["load_ts"]) + pd.Timedelta(hours=1)
-g = silver[silver.customer_id.notna()].drop_duplicates(subset="order_id", keep="first").copy()
+# 3. Validated ETL stand-in: drop null ids and exact duplicates, +1h; Sales report: drop null customers and key duplicates, +1h
+validated = incoming[incoming.order_id.notna()].drop_duplicates().copy()
+validated["load_ts"] = pd.to_datetime(validated["load_ts"]) + pd.Timedelta(hours=1)
+g = validated[validated.customer_id.notna()].drop_duplicates(subset="order_id", keep="first").copy()
 g["load_ts"] = pd.to_datetime(g["load_ts"]) + pd.Timedelta(hours=1)
 fact = pd.DataFrame({
     "sales_key": np.arange(skey, skey + len(g)), "order_id": g.order_id.values, "customer_key": g.customer_id.values,
@@ -88,7 +88,7 @@ def append(pdf, table):
     df = spark.createDataFrame(pdf.values.tolist(), schema=", ".join(f"{c} string" for c in pdf.columns))
     df.select(*[F.col(f.name).cast(f.dataType) for f in target.schema]).write.mode("append").format("delta").save(path_of(table))
 
-append(bronze, "bronze.sales_orders"); append(silver, "silver.sales_orders"); append(fact, "gold.fact_sales")
-msg = f"{LOAD_DATE} [{SCENARIO}] added: bronze {len(bronze)}, silver {len(silver)}, fact {len(fact)}"
+append(incoming, "lh_sales.orders_incoming"); append(validated, "lh_sales.orders_validated"); append(fact, "lh_sales.sales_report")
+msg = f"{LOAD_DATE} [{SCENARIO}] added: incoming {len(incoming)}, validated {len(validated)}, fact {len(fact)}"
 print(msg)
 notebookutils.notebook.exit(msg)

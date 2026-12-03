@@ -15,18 +15,18 @@ def rd(dataset_id): return spark.read.format("delta").load(path_of(dataset_id))
 if not load_date:
     raise ValueError("load_date is required")
 
-# Silver -> Gold fact_sales for ONE load date: drop rows without a customer, keep one row per order id (the earliest load),
+# validated -> sales_report for ONE load date: drop rows without a customer, keep one row per order id (the earliest load),
 # add a surrogate sales_key and net_amount, stamp load_ts + 1 hour.
-silver = rd("silver.sales_orders").where(F.col("load_date") == F.lit(load_date).cast("date"))
-n_in = silver.count()
+validated = rd("lh_sales.orders_validated").where(F.col("load_date") == F.lit(load_date).cast("date"))
+n_in = validated.count()
 if n_in == 0:
-    raise ValueError(f"No Silver rows for load_date {load_date}; nothing to publish")
+    raise ValueError(f"No Validated rows for load_date {load_date}; nothing to publish")
 
-g = (silver.where(F.col("customer_id").isNotNull())
+g = (validated.where(F.col("customer_id").isNotNull())
            .withColumn("rn", F.row_number().over(Window.partitionBy("order_id").orderBy("load_ts"))).where("rn = 1"))
 
 # replace only this load date, then continue the surrogate key after the highest remaining key
-FACT = path_of("gold.fact_sales")
+FACT = path_of("lh_sales.sales_report")
 DeltaTable.forPath(spark, FACT).delete(f"load_date = '{load_date}'")
 base = spark.read.format("delta").load(FACT).agg(F.max("sales_key")).collect()[0][0] or 0
 fact = g.select(
@@ -41,6 +41,6 @@ fact = fact.select(*[F.col(f.name).cast(f.dataType) for f in target.schema])
 n_out = fact.count()
 fact.write.mode("append").format("delta").save(FACT)
 
-msg = f"{load_date}: silver {n_in} rows -> gold fact_sales {n_out} rows ({n_in - n_out} held back: no customer or duplicate order id)"
+msg = f"{load_date}: validated {n_in} rows -> sales_report {n_out} rows ({n_in - n_out} held back: no customer or duplicate order id)"
 print(msg)
 notebookutils.notebook.exit(msg)

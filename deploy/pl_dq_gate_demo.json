@@ -2,7 +2,7 @@
   "properties": {
     "activities": [
       {
-        "name": "DQ Bronze",
+        "name": "DQ incoming",
         "type": "TridentNotebook",
         "dependsOn": [],
         "policy": {
@@ -17,7 +17,7 @@
           "workspaceId": "__WS__",
           "parameters": {
             "dataset_id": {
-              "value": "bronze.sales_orders",
+              "value": "lh_sales.orders_incoming",
               "type": "string"
             },
             "pipeline_run_id": {
@@ -49,11 +49,11 @@
         }
       },
       {
-        "name": "Bronze gate",
+        "name": "Incoming gate",
         "type": "IfCondition",
         "dependsOn": [
           {
-            "activity": "DQ Bronze",
+            "activity": "DQ incoming",
             "dependencyConditions": [
               "Succeeded"
             ]
@@ -61,16 +61,16 @@
         ],
         "typeProperties": {
           "expression": {
-            "value": "@equals(json(activity('DQ Bronze').output.result.exitValue).gate, 'PASS')",
+            "value": "@equals(json(activity('DQ incoming').output.result.exitValue).gate, 'PASS')",
             "type": "Expression"
           },
           "ifFalseActivities": [
             {
-              "name": "Stop - Bronze blocked",
+              "name": "Stop - incoming blocked",
               "type": "Fail",
               "dependsOn": [
                 {
-                  "activity": "Teams - Bronze blocked",
+                  "activity": "Teams - incoming blocked",
                   "dependencyConditions": [
                     "Succeeded"
                   ]
@@ -78,14 +78,14 @@
               ],
               "typeProperties": {
                 "message": {
-                  "value": "@concat('DQ gate blocked bronze.sales_orders for load_date ', pipeline().parameters.load_date, '. Critical rules failed: ', string(json(activity('DQ Bronze').output.result.exitValue).critical_failed_rules))",
+                  "value": "@concat('DQ gate blocked lh_sales.orders_incoming for load_date ', pipeline().parameters.load_date, '. Critical rules failed: ', string(json(activity('DQ incoming').output.result.exitValue).critical_failed_rules))",
                   "type": "Expression"
                 },
                 "errorCode": "DQ_GATE_BLOCKED"
               }
             },
             {
-              "name": "Teams - Bronze blocked",
+              "name": "Teams - incoming blocked",
               "type": "MicrosoftTeams",
               "dependsOn": [],
               "policy": {
@@ -97,7 +97,7 @@
               },
               "typeProperties": {
                 "operationType": "SendMessageInChannel",
-                "content": "<p>DQ gate BLOCKED: bronze.sales_orders, load date @{pipeline().parameters.load_date}. Critical rules failed: @{string(json(activity('DQ Bronze').output.result.exitValue).critical_failed_rules)}. Pipeline run: @{pipeline().RunId}</p>",
+                "content": "<p>DQ gate BLOCKED: lh_sales.orders_incoming, load date @{pipeline().parameters.load_date}. Critical rules failed: @{string(json(activity('DQ incoming').output.result.exitValue).critical_failed_rules)}. Pipeline run: @{pipeline().RunId}</p>",
                 "teamId": "027457fd-e9f7-4ed5-b421-908dbb5fc38e",
                 "channelId": "19:1WvmUwUNuDcw4Vc_RyY72sDViy6CZOXdg_q6yZFwVjs1@thread.tacv2"
               },
@@ -110,12 +110,12 @@
         }
       },
       {
-        "name": "Transform to Silver",
-        "description": "Bronze -> Silver for the load date: drops null order ids and exact duplicates.",
+        "name": "Validate orders",
+        "description": "Incoming -> validated for the load date: drops null order ids and exact duplicates.",
         "type": "TridentNotebook",
         "dependsOn": [
           {
-            "activity": "Bronze gate",
+            "activity": "Incoming gate",
             "dependencyConditions": [
               "Succeeded"
             ]
@@ -143,11 +143,11 @@
         }
       },
       {
-        "name": "DQ Silver",
+        "name": "DQ validated",
         "type": "TridentNotebook",
         "dependsOn": [
           {
-            "activity": "Transform to Silver",
+            "activity": "Validate orders",
             "dependencyConditions": [
               "Succeeded"
             ]
@@ -165,7 +165,7 @@
           "workspaceId": "__WS__",
           "parameters": {
             "dataset_id": {
-              "value": "silver.sales_orders",
+              "value": "lh_sales.orders_validated",
               "type": "string"
             },
             "pipeline_run_id": {
@@ -201,7 +201,7 @@
         "type": "IfCondition",
         "dependsOn": [
           {
-            "activity": "DQ Silver",
+            "activity": "DQ validated",
             "dependencyConditions": [
               "Succeeded"
             ]
@@ -209,7 +209,7 @@
         ],
         "typeProperties": {
           "expression": {
-            "value": "@equals(json(activity('DQ Silver').output.result.exitValue).gate, 'PASS')",
+            "value": "@equals(json(activity('DQ validated').output.result.exitValue).gate, 'PASS')",
             "type": "Expression"
           },
           "ifFalseActivities": [
@@ -218,7 +218,7 @@
               "type": "Fail",
               "dependsOn": [
                 {
-                  "activity": "Teams - Silver blocked",
+                  "activity": "Teams - validated blocked",
                   "dependencyConditions": [
                     "Succeeded"
                   ]
@@ -226,14 +226,14 @@
               ],
               "typeProperties": {
                 "message": {
-                  "value": "@concat('DQ gate blocked silver.sales_orders for load_date ', pipeline().parameters.load_date, '. Critical rules failed: ', string(json(activity('DQ Silver').output.result.exitValue).critical_failed_rules))",
+                  "value": "@concat('DQ gate blocked lh_sales.orders_validated for load_date ', pipeline().parameters.load_date, '. Critical rules failed: ', string(json(activity('DQ validated').output.result.exitValue).critical_failed_rules))",
                   "type": "Expression"
                 },
                 "errorCode": "DQ_GATE_BLOCKED"
               }
             },
             {
-              "name": "Teams - Silver blocked",
+              "name": "Teams - validated blocked",
               "type": "MicrosoftTeams",
               "dependsOn": [],
               "policy": {
@@ -245,7 +245,7 @@
               },
               "typeProperties": {
                 "operationType": "SendMessageInChannel",
-                "content": "<p>DQ gate BLOCKED: silver.sales_orders, load date @{pipeline().parameters.load_date}. Critical rules failed: @{string(json(activity('DQ Silver').output.result.exitValue).critical_failed_rules)}. Pipeline run: @{pipeline().RunId}</p>",
+                "content": "<p>DQ gate BLOCKED: lh_sales.orders_validated, load date @{pipeline().parameters.load_date}. Critical rules failed: @{string(json(activity('DQ validated').output.result.exitValue).critical_failed_rules)}. Pipeline run: @{pipeline().RunId}</p>",
                 "teamId": "027457fd-e9f7-4ed5-b421-908dbb5fc38e",
                 "channelId": "19:1WvmUwUNuDcw4Vc_RyY72sDViy6CZOXdg_q6yZFwVjs1@thread.tacv2"
               },
@@ -256,8 +256,8 @@
           ],
           "ifTrueActivities": [
             {
-              "name": "Publish to Gold",
-              "description": "Silver -> Gold fact_sales for the load date: drops rows without a customer and duplicate order ids.",
+              "name": "Build sales report",
+              "description": "Validated -> sales report for the load date: drops rows without a customer and duplicate order ids.",
               "type": "TridentNotebook",
               "dependsOn": [],
               "policy": {
@@ -268,7 +268,7 @@
                 "secureInput": false
               },
               "typeProperties": {
-                "notebookId": "__NB_GOLD__",
+                "notebookId": "__NB_SALESREPORT__",
                 "workspaceId": "__WS__",
                 "parameters": {
                   "load_date": {
@@ -285,7 +285,7 @@
         }
       },
       {
-        "name": "DQ Gold",
+        "name": "DQ sales report",
         "type": "TridentNotebook",
         "dependsOn": [
           {
@@ -307,7 +307,7 @@
           "workspaceId": "__WS__",
           "parameters": {
             "dataset_id": {
-              "value": "gold.fact_sales",
+              "value": "lh_sales.sales_report",
               "type": "string"
             },
             "pipeline_run_id": {
@@ -339,11 +339,11 @@
         }
       },
       {
-        "name": "Gold gate",
+        "name": "Sales report gate",
         "type": "IfCondition",
         "dependsOn": [
           {
-            "activity": "DQ Gold",
+            "activity": "DQ sales report",
             "dependencyConditions": [
               "Succeeded"
             ]
@@ -351,13 +351,13 @@
         ],
         "typeProperties": {
           "expression": {
-            "value": "@equals(json(activity('DQ Gold').output.result.exitValue).gate, 'PASS')",
+            "value": "@equals(json(activity('DQ sales report').output.result.exitValue).gate, 'PASS')",
             "type": "Expression"
           },
           "ifTrueActivities": [],
           "ifFalseActivities": [
             {
-              "name": "Teams - Gold blocked",
+              "name": "Teams - sales report blocked",
               "type": "MicrosoftTeams",
               "dependsOn": [],
               "policy": {
@@ -369,7 +369,7 @@
               },
               "typeProperties": {
                 "operationType": "SendMessageInChannel",
-                "content": "<p>DQ check FAILED after publishing: gold.fact_sales, load date @{pipeline().parameters.load_date}. Critical rules failed: @{string(json(activity('DQ Gold').output.result.exitValue).critical_failed_rules)}. Pipeline run: @{pipeline().RunId}</p>",
+                "content": "<p>DQ check FAILED after building the sales report: lh_sales.sales_report, load date @{pipeline().parameters.load_date}. Critical rules failed: @{string(json(activity('DQ sales report').output.result.exitValue).critical_failed_rules)}. Pipeline run: @{pipeline().RunId}</p>",
                 "teamId": "027457fd-e9f7-4ed5-b421-908dbb5fc38e",
                 "channelId": "19:1WvmUwUNuDcw4Vc_RyY72sDViy6CZOXdg_q6yZFwVjs1@thread.tacv2"
               },
@@ -378,11 +378,11 @@
               }
             },
             {
-              "name": "Stop - Gold failed",
+              "name": "Stop - sales report failed",
               "type": "Fail",
               "dependsOn": [
                 {
-                  "activity": "Teams - Gold blocked",
+                  "activity": "Teams - sales report blocked",
                   "dependencyConditions": [
                     "Succeeded"
                   ]
@@ -390,10 +390,10 @@
               ],
               "typeProperties": {
                 "message": {
-                  "value": "@concat('DQ check failed on gold.fact_sales for load_date ', pipeline().parameters.load_date, '. Critical rules failed: ', string(json(activity('DQ Gold').output.result.exitValue).critical_failed_rules))",
+                  "value": "@concat('DQ check failed on lh_sales.sales_report for load_date ', pipeline().parameters.load_date, '. Critical rules failed: ', string(json(activity('DQ sales report').output.result.exitValue).critical_failed_rules))",
                   "type": "Expression"
                 },
-                "errorCode": "DQ_GOLD_FAILED"
+                "errorCode": "DQ_SALES_REPORT_FAILED"
               }
             }
           ]

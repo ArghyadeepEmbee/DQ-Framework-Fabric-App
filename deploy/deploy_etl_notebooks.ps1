@@ -1,7 +1,7 @@
-# Creates or updates the layer-promotion notebooks in DQ-Dev from their .py sources.
+# Creates or updates the sales-flow notebooks in DQ-Dev from their .py sources.
 # Each .py has a parameter cell (first part), a line "# %%", then the code cell. lh_dq becomes the default Lakehouse.
 param(
-    [string[]]$Names = @("nb_dq_transform_silver", "nb_dq_publish_gold"),
+    [string[]]$Names = @("nb_dq_validate_orders", "nb_dq_build_sales_report"),
     [string]$WorkspaceId = "6d46ec7d-3f23-41a9-aca2-78efe8b12cc9"
 )
 $ErrorActionPreference = "Stop"

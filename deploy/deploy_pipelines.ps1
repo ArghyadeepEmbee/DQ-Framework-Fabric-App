@@ -40,10 +40,10 @@ if (-not $reporting) {
 $sync = ($items | Where-Object { $_.type -eq "Notebook" -and $_.displayName -eq "nb_dq_config_sync" }).id
 if (-not $sync) { throw "nb_dq_config_sync not found in workspace - deploy it first (run_adhoc.ps1 -Name nb_dq_config_sync -Keep)" }
 
-# layer-promotion notebooks used by pl_dq_gate_demo (deploy them with deploy_etl_notebooks.ps1)
-$transform = ($items | Where-Object { $_.type -eq "Notebook" -and $_.displayName -eq "nb_dq_transform_silver" }).id
-$gold = ($items | Where-Object { $_.type -eq "Notebook" -and $_.displayName -eq "nb_dq_publish_gold" }).id
-if (-not $transform -or -not $gold) { throw "nb_dq_transform_silver / nb_dq_publish_gold not found - run deploy_etl_notebooks.ps1 first" }
+# sales-flow notebooks used by pl_dq_gate_demo (deploy them with deploy_etl_notebooks.ps1)
+$transform = ($items | Where-Object { $_.type -eq "Notebook" -and $_.displayName -eq "nb_dq_validate_orders" }).id
+$salesReport = ($items | Where-Object { $_.type -eq "Notebook" -and $_.displayName -eq "nb_dq_build_sales_report" }).id
+if (-not $transform -or -not $salesReport) { throw "nb_dq_validate_orders / nb_dq_build_sales_report not found - run deploy_etl_notebooks.ps1 first" }
 
 # the orchestrator invokes the other two pipelines by id, so they must exist first (list order creates them first)
 $plGate = ($items | Where-Object { $_.type -eq "DataPipeline" -and $_.displayName -eq "pl_dq_gate_demo" }).id
@@ -53,7 +53,7 @@ if ("pl_dq_orchestrator" -in $Pipelines -and (-not $plGate -or -not $plMaster)) 
 foreach ($name in $Pipelines) {
     $json = (Get-Content -Raw "$PSScriptRoot\$name.json").
         Replace("__WS__", $WorkspaceId).Replace("__NB_ENGINE__", $engine).Replace("__LH__", $lh).Replace("__NB_REPORTING__", $reporting).Replace("__NB_SYNC__", $sync).
-        Replace("__NB_TRANSFORM__", $transform).Replace("__NB_GOLD__", $gold).
+        Replace("__NB_TRANSFORM__", $transform).Replace("__NB_SALESREPORT__", $salesReport).
         Replace("__PL_GATE__", $plGate).Replace("__PL_MASTER__", $plMaster)
     $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
     $definition = @{ parts = @(@{ path = "pipeline-content.json"; payload = $b64; payloadType = "InlineBase64" }) }

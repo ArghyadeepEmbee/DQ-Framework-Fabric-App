@@ -99,13 +99,13 @@ export function RunView() {
   const history = d.scores.slice(0, 8);
   const PIPES = [
     { target: 'pl_dq_orchestrator', label: 'Run full daily process', sub: 'Gate + checks + reports (what the 11:30 schedule runs)', pri: true, date: true,
-      tip: 'Runs pl_dq_orchestrator, the same thing the 11:30 schedule runs: first the sales gate pipeline (Bronze → Silver → Gold, a DQ check at each step and a Teams alert if one blocks), then the master pipeline (checks on every active dataset and the report rebuild). Uses the load date below (today, India time, if empty) and needs Bronze data for that date.',
-      warn: 'This runs the full daily process: it builds Silver and Gold for the load date and posts a Teams alert if a gate blocks. It can take a while. Continue?' },
-    { target: 'pl_dq_gate_demo', label: 'Run sales gate only', sub: 'Bronze → Silver → Gold with a quality check at each step', pri: false, date: true,
-      tip: 'Runs pl_dq_gate_demo only: checks Bronze, builds Silver, checks Silver, builds Gold, checks Gold. A Critical failure stops the flow before the next layer is built and posts to Teams. It does not check the other datasets and does not rebuild the reports.',
-      warn: 'This builds Silver and Gold sales data for the load date and posts a Teams alert if a gate blocks. Continue?' },
+      tip: 'Runs pl_dq_orchestrator, the same thing the 11:30 schedule runs: first the sales gate pipeline (incoming orders → validated orders → sales report, a DQ check at each step and a Teams alert if one blocks), then the master pipeline (checks on every active dataset and the report rebuild). Uses the load date below (today, India time, if empty) and needs incoming orders for that date.',
+      warn: 'This runs the full daily process: it builds the validated orders and the sales report for the load date and posts a Teams alert if a gate blocks. It can take a while. Continue?' },
+    { target: 'pl_dq_gate_demo', label: 'Run sales gate only', sub: 'Incoming → validated → sales report, a quality check at each step', pri: false, date: true,
+      tip: 'Runs pl_dq_gate_demo only: checks the incoming orders, builds the validated orders, checks them, builds the sales report, checks it. A Critical failure stops the flow before the next layer is built and posts to Teams. It does not check the other datasets and does not rebuild the reports.',
+      warn: 'This builds the validated orders and the sales report for the load date and posts a Teams alert if a gate blocks. Continue?' },
     { target: 'pl_dq_master', label: 'Check all datasets + refresh reports', sub: 'Same, but over the whole table (no load-date filter unless you pick one)', pri: false, date: false,
-      tip: 'Runs pl_dq_master only: applies pending rule/dataset edits, checks every active dataset over all its rows (or only the load date below, if you pick one), then rebuilds the score tables so Overview updates. It does not build Silver/Gold.', warn: '' },
+      tip: 'Runs pl_dq_master only: applies pending rule/dataset edits, checks every active dataset over all its rows (or only the load date below, if you pick one), then rebuilds the score tables so Overview updates. It does not build the validated orders or the sales report.', warn: '' },
   ];
 
   return (
@@ -125,7 +125,7 @@ export function RunView() {
           <span className="muted" style={{ fontSize: 12 }}>PASS or BLOCK for the one dataset ticked below</span>
         </div>
       </div>
-      <div className="hint" style={{ marginTop: 10 }}>Sample Bronze data covers 9 to 27 Nov 2026, so the full process and the sales gate fail for dates outside that range. Progress appears in the output box below.</div>
+      <div className="hint" style={{ marginTop: 10 }}>Sample incoming orders cover 9 to 27 Nov 2026, so the full process and the sales gate fail for dates outside that range. Progress appears in the output box below.</div>
     </div>
     <div className="grid g2">
       <div className="card"><h3>Run checks on selected datasets</h3>

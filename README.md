@@ -98,12 +98,12 @@ dq_fabric_pack/dq_fabric_pack/   Core framework (original pack)
   dq_data/source/                synthetic demo tables (CSV)
   tests/                         local tests (independent pandas check of the engine)
 deploy/                          Scripts and definitions that deploy and run things in DQ-Dev
-  pl_dq_gate_demo.json           Gate pipeline: Bronze -> Silver -> Gold with checks and gates
+  pl_dq_gate_demo.json           Gate pipeline: incoming -> validated -> sales report with checks and gates
   pl_dq_master.json              Sync config, check every active dataset, rebuild reporting
   pl_dq_orchestrator.json        Daily entry point: gate pipeline, then master pipeline
   nb_dq_config_sync.py           Applies app edits to the rule/dataset tables
-  nb_dq_transform_silver.py      Sample data step: Bronze -> Silver
-  nb_dq_publish_gold.py          Sample data step: Silver -> Gold
+  nb_dq_validate_orders.py      Sample data step: incoming orders -> validated orders
+  nb_dq_build_sales_report.py          Sample data step: validated orders -> sales report
   nb_dq_add_day.py               Adds a synthetic load day (clean or incident)
   nb_dq_demo2_data.py            Creates a second demo lakehouse with dummy tables
   nb_dq_reporting.ipynb          Rebuilds the reporting tables
@@ -155,7 +155,7 @@ dq-console/                      The Fabric App (React + Vite, Rayfin SDK)
 | Pipeline | Purpose |
 |---|---|
 | `pl_dq_orchestrator` | **Daily entry point, scheduled 11:30 India Standard Time.** Resolves the load date (today if empty), runs the gate pipeline, then the master pipeline (even if the gate blocked), and ends Failed if the gate blocked. |
-| `pl_dq_gate_demo` | Per load date: DQ Bronze, gate, Transform to Silver, DQ Silver, gate, Publish to Gold, DQ Gold, gate. A block posts to Teams and fails the run. |
+| `pl_dq_gate_demo` | Per load date: DQ incoming, gate, Validate orders, DQ validated, gate, Build sales report, DQ sales report, gate. A block posts to Teams and fails the run. |
 | `pl_dq_gate` | Universal gate for ONE dataset (any workspace, any layer): parameters `dataset_id`, `load_filter`, `as_of_ts`. Runs nb_dq_engine; PASS succeeds, BLOCK posts to Teams and fails the run. Use it from any client pipeline. |
 | `pl_dq_master` | Sync config edits, look up active datasets, run the engine for each, rebuild the reporting tables. Never blocks. |
 
@@ -235,7 +235,7 @@ Follow `dq_fabric_pack/dq_fabric_pack/README.md`:
 
 ```powershell
 cd deploy
-.\deploy_etl_notebooks.ps1        # nb_dq_transform_silver, nb_dq_publish_gold
+.\deploy_etl_notebooks.ps1        # nb_dq_validate_orders, nb_dq_build_sales_report
 .\deploy_pipelines.ps1            # gate demo, master, orchestrator
 .\deploy_model.ps1                # DQ Model (refreshes and runs a DAX smoke test)
 .\deploy_report.ps1               # DQ Dashboard

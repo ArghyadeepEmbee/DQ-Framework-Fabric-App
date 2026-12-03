@@ -1,13 +1,14 @@
-# Restores the Bronze -> Silver -> Gold sales flow in the registry (datasets + rules) next to the plain demo datasets. Runs in DQ-Dev (default lakehouse lh_dq). Safe to run again.
-# The tables live in DQ-Sales, all in dbo: lh_sales.orders_raw (Bronze), lh_sales.orders (Silver), lh_sales.sales (Gold), lh_crm.customers, lh_crm.countries, lh_crm.leads.
+# The sales flow datasets (incoming -> validated -> sales report, plus customers, countries, leads) with their rules. Runs in DQ-Dev (default lakehouse lh_dq). Safe to run again.
+# Tables live in DQ-Sales, all in dbo: lh_sales.orders_incoming / orders_validated / sales_report, lh_crm.customers / countries / leads.
 from pyspark.sql import functions as F
+OLD_IDS = ["bronze.sales_orders", "silver.sales_orders", "gold.fact_sales", "gold.dim_customer", "ref.country", "lh_crm.silver.leads"]
 DATASETS = [
  {
-  "dataset_id": "gold.dim_customer",
+  "dataset_id": "lh_crm.customers",
   "lakehouse": "lh_crm",
   "schema_name": "dbo",
   "table_name": "customers",
-  "layer": "Gold",
+  "layer": "",
   "domain": "Customer",
   "primary_key": "customer_id",
   "owner_email": "crm.owner@example.com",
@@ -20,11 +21,11 @@ DATASETS = [
   "workspace_name": "DQ-Sales"
  },
  {
-  "dataset_id": "bronze.sales_orders",
+  "dataset_id": "lh_sales.orders_incoming",
   "lakehouse": "lh_sales",
   "schema_name": "dbo",
-  "table_name": "orders_raw",
-  "layer": "Bronze",
+  "table_name": "orders_incoming",
+  "layer": "",
   "domain": "Sales",
   "primary_key": "order_id",
   "owner_email": "sales.ops@example.com",
@@ -37,11 +38,11 @@ DATASETS = [
   "workspace_name": "DQ-Sales"
  },
  {
-  "dataset_id": "silver.sales_orders",
+  "dataset_id": "lh_sales.orders_validated",
   "lakehouse": "lh_sales",
   "schema_name": "dbo",
-  "table_name": "orders",
-  "layer": "Silver",
+  "table_name": "orders_validated",
+  "layer": "",
   "domain": "Sales",
   "primary_key": "order_id",
   "owner_email": "sales.ops@example.com",
@@ -54,11 +55,11 @@ DATASETS = [
   "workspace_name": "DQ-Sales"
  },
  {
-  "dataset_id": "gold.fact_sales",
+  "dataset_id": "lh_sales.sales_report",
   "lakehouse": "lh_sales",
   "schema_name": "dbo",
-  "table_name": "sales",
-  "layer": "Gold",
+  "table_name": "sales_report",
+  "layer": "",
   "domain": "Sales",
   "primary_key": "sales_key",
   "owner_email": "finance.data@example.com",
@@ -71,11 +72,11 @@ DATASETS = [
   "workspace_name": "DQ-Sales"
  },
  {
-  "dataset_id": "ref.country",
+  "dataset_id": "lh_crm.countries",
   "lakehouse": "lh_crm",
   "schema_name": "dbo",
   "table_name": "countries",
-  "layer": "Reference",
+  "layer": "",
   "domain": "Master Data",
   "primary_key": "country_code",
   "owner_email": "mdm.team@example.com",
@@ -92,7 +93,7 @@ DATASETS = [
   "lakehouse": "lh_crm",
   "schema_name": "dbo",
   "table_name": "leads",
-  "layer": "Silver",
+  "layer": "",
   "domain": "",
   "primary_key": "",
   "owner_email": "crm.owner@example.com",
@@ -107,8 +108,8 @@ DATASETS = [
 ]
 RULES = [
  {
-  "rule_id": "R-BRZ-003",
-  "dataset_id": "bronze.sales_orders",
+  "rule_id": "R-INC-003",
+  "dataset_id": "lh_sales.orders_incoming",
   "column_name": "",
   "dimension": "Schema",
   "check_type": "schema_drift",
@@ -119,12 +120,12 @@ RULES = [
   "is_active": "True",
   "description": "Schema must match registered schema",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-BRZ-004",
-  "dataset_id": "bronze.sales_orders",
+  "rule_id": "R-INC-004",
+  "dataset_id": "lh_sales.orders_incoming",
   "column_name": "",
   "dimension": "Completeness",
   "check_type": "row_count_min",
@@ -135,12 +136,12 @@ RULES = [
   "is_active": "True",
   "description": "Daily load must contain rows",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-BRZ-005",
-  "dataset_id": "bronze.sales_orders",
+  "rule_id": "R-INC-005",
+  "dataset_id": "lh_sales.orders_incoming",
   "column_name": "load_ts",
   "dimension": "Timeliness",
   "check_type": "freshness",
@@ -151,12 +152,12 @@ RULES = [
   "is_active": "True",
   "description": "Latest load within SLA",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-BRZ-006",
-  "dataset_id": "bronze.sales_orders",
+  "rule_id": "R-INC-006",
+  "dataset_id": "lh_sales.orders_incoming",
   "column_name": "",
   "dimension": "Volume",
   "check_type": "volume_change",
@@ -167,12 +168,12 @@ RULES = [
   "is_active": "True",
   "description": "Daily rows within +/-20% of 7-day average",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-001",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-001",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "order_id",
   "dimension": "Completeness",
   "check_type": "not_null",
@@ -183,12 +184,12 @@ RULES = [
   "is_active": "True",
   "description": "Order id mandatory",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-002",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-002",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "customer_id",
   "dimension": "Completeness",
   "check_type": "not_null",
@@ -199,12 +200,12 @@ RULES = [
   "is_active": "True",
   "description": "Customer id mandatory",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-003",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-003",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "order_id",
   "dimension": "Uniqueness",
   "check_type": "unique",
@@ -215,28 +216,28 @@ RULES = [
   "is_active": "True",
   "description": "Order id must be unique",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-004",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-004",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "customer_id",
   "dimension": "Referential integrity",
   "check_type": "foreign_key",
-  "params_json": "{\"ref_dataset\": \"gold.dim_customer\", \"ref_column\": \"customer_id\"}",
+  "params_json": "{\"ref_dataset\": \"lh_crm.customers\", \"ref_column\": \"customer_id\"}",
   "threshold_pct": "100.00",
   "severity": "Critical",
   "weight": "3",
   "is_active": "True",
-  "description": "Customer must exist in dim_customer",
+  "description": "Customer must exist in customers",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-005",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-005",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "amount",
   "dimension": "Validity",
   "check_type": "data_type",
@@ -247,12 +248,12 @@ RULES = [
   "is_active": "True",
   "description": "Amount castable to decimal",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-006",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-006",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "amount",
   "dimension": "Validity",
   "check_type": "range",
@@ -263,12 +264,12 @@ RULES = [
   "is_active": "True",
   "description": "Amount > 0",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-007",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-007",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "quantity",
   "dimension": "Validity",
   "check_type": "range",
@@ -279,12 +280,12 @@ RULES = [
   "is_active": "True",
   "description": "Quantity between 1 and 1000",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-008",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-008",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "status",
   "dimension": "Validity",
   "check_type": "allowed_values",
@@ -295,28 +296,28 @@ RULES = [
   "is_active": "True",
   "description": "Status in agreed list",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-009",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-009",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "country_code",
   "dimension": "Accuracy",
   "check_type": "reference_match",
-  "params_json": "{\"ref_dataset\": \"ref.country\", \"ref_column\": \"country_code\"}",
+  "params_json": "{\"ref_dataset\": \"lh_crm.countries\", \"ref_column\": \"country_code\"}",
   "threshold_pct": "100.00",
   "severity": "Warning",
   "weight": "2",
   "is_active": "True",
   "description": "Country exists in reference table",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-010",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-010",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "",
   "dimension": "Consistency",
   "check_type": "cross_column",
@@ -327,12 +328,12 @@ RULES = [
   "is_active": "True",
   "description": "Ship date not before order date",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-011",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-011",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "",
   "dimension": "Business rule",
   "check_type": "custom_sql",
@@ -343,12 +344,12 @@ RULES = [
   "is_active": "True",
   "description": "Discount capped at 30%",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-012",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-012",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "payment_mode",
   "dimension": "Validity",
   "check_type": "allowed_values",
@@ -359,12 +360,12 @@ RULES = [
   "is_active": "True",
   "description": "Payment mode in agreed list",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-013",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-013",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "load_ts",
   "dimension": "Timeliness",
   "check_type": "freshness",
@@ -375,12 +376,12 @@ RULES = [
   "is_active": "True",
   "description": "Latest load within SLA",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-014",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-014",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "",
   "dimension": "Completeness",
   "check_type": "row_count_min",
@@ -391,12 +392,12 @@ RULES = [
   "is_active": "True",
   "description": "Daily load must contain rows",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-015",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-015",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "",
   "dimension": "Volume",
   "check_type": "volume_change",
@@ -407,28 +408,28 @@ RULES = [
   "is_active": "True",
   "description": "Daily rows within +/-20% of 7-day average",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-016",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-016",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "",
   "dimension": "Reconciliation",
   "check_type": "recon_count",
-  "params_json": "{\"source_dataset\": \"bronze.sales_orders\", \"tolerance_pct\": 1.0}",
+  "params_json": "{\"source_dataset\": \"lh_sales.orders_incoming\", \"tolerance_pct\": 1.0}",
   "threshold_pct": "100.00",
   "severity": "Critical",
   "weight": "3",
   "is_active": "True",
-  "description": "Silver vs Bronze row count (1% tolerance for ETL rejects)",
+  "description": "Validated vs incoming row count (1% tolerance for rejected rows)",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-017",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-017",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "",
   "dimension": "Schema",
   "check_type": "schema_drift",
@@ -439,12 +440,12 @@ RULES = [
   "is_active": "True",
   "description": "Schema must match registered schema",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-SLV-018",
-  "dataset_id": "silver.sales_orders",
+  "rule_id": "R-VAL-018",
+  "dataset_id": "lh_sales.orders_validated",
   "column_name": "",
   "dimension": "Statistical",
   "check_type": "anomaly_zscore",
@@ -455,12 +456,12 @@ RULES = [
   "is_active": "True",
   "description": "Daily average order value z-score <= 3",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-GLD-001",
-  "dataset_id": "gold.fact_sales",
+  "rule_id": "R-RPT-001",
+  "dataset_id": "lh_sales.sales_report",
   "column_name": "sales_key",
   "dimension": "Completeness",
   "check_type": "not_null",
@@ -471,12 +472,12 @@ RULES = [
   "is_active": "True",
   "description": "Sales key mandatory",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-GLD-002",
-  "dataset_id": "gold.fact_sales",
+  "rule_id": "R-RPT-002",
+  "dataset_id": "lh_sales.sales_report",
   "column_name": "sales_key",
   "dimension": "Uniqueness",
   "check_type": "unique",
@@ -487,12 +488,12 @@ RULES = [
   "is_active": "True",
   "description": "Sales key unique",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-GLD-003",
-  "dataset_id": "gold.fact_sales",
+  "rule_id": "R-RPT-003",
+  "dataset_id": "lh_sales.sales_report",
   "column_name": "order_id",
   "dimension": "Uniqueness",
   "check_type": "unique",
@@ -503,28 +504,28 @@ RULES = [
   "is_active": "True",
   "description": "One fact row per order",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-GLD-004",
-  "dataset_id": "gold.fact_sales",
+  "rule_id": "R-RPT-004",
+  "dataset_id": "lh_sales.sales_report",
   "column_name": "customer_key",
   "dimension": "Referential integrity",
   "check_type": "foreign_key",
-  "params_json": "{\"ref_dataset\": \"gold.dim_customer\", \"ref_column\": \"customer_id\"}",
+  "params_json": "{\"ref_dataset\": \"lh_crm.customers\", \"ref_column\": \"customer_id\"}",
   "threshold_pct": "100.00",
   "severity": "Critical",
   "weight": "3",
   "is_active": "True",
-  "description": "Customer key must exist in dim_customer",
+  "description": "Customer key must exist in customers",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-GLD-005",
-  "dataset_id": "gold.fact_sales",
+  "rule_id": "R-RPT-005",
+  "dataset_id": "lh_sales.sales_report",
   "column_name": "gross_amount",
   "dimension": "Validity",
   "check_type": "range",
@@ -535,12 +536,12 @@ RULES = [
   "is_active": "True",
   "description": "Gross amount > 0",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-GLD-006",
-  "dataset_id": "gold.fact_sales",
+  "rule_id": "R-RPT-006",
+  "dataset_id": "lh_sales.sales_report",
   "column_name": "",
   "dimension": "Consistency",
   "check_type": "cross_column",
@@ -551,44 +552,44 @@ RULES = [
   "is_active": "True",
   "description": "Net not above gross",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-GLD-007",
-  "dataset_id": "gold.fact_sales",
+  "rule_id": "R-RPT-007",
+  "dataset_id": "lh_sales.sales_report",
   "column_name": "",
   "dimension": "Reconciliation",
   "check_type": "recon_count",
-  "params_json": "{\"source_dataset\": \"silver.sales_orders\", \"tolerance_pct\": 1.0}",
+  "params_json": "{\"source_dataset\": \"lh_sales.orders_validated\", \"tolerance_pct\": 1.0}",
   "threshold_pct": "100.00",
   "severity": "Critical",
   "weight": "3",
   "is_active": "True",
-  "description": "Gold vs Silver row count",
+  "description": "Sales report vs validated row count",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-GLD-008",
-  "dataset_id": "gold.fact_sales",
+  "rule_id": "R-RPT-008",
+  "dataset_id": "lh_sales.sales_report",
   "column_name": "gross_amount",
   "dimension": "Reconciliation",
   "check_type": "recon_sum",
-  "params_json": "{\"source_dataset\": \"silver.sales_orders\", \"source_column\": \"amount\", \"tolerance_pct\": 0.5}",
+  "params_json": "{\"source_dataset\": \"lh_sales.orders_validated\", \"source_column\": \"amount\", \"tolerance_pct\": 0.5}",
   "threshold_pct": "100.00",
   "severity": "Critical",
   "weight": "3",
   "is_active": "True",
-  "description": "Gold gross amount vs Silver amount",
+  "description": "Sales report gross amount vs validated amount",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-GLD-009",
-  "dataset_id": "gold.fact_sales",
+  "rule_id": "R-RPT-009",
+  "dataset_id": "lh_sales.sales_report",
   "column_name": "load_ts",
   "dimension": "Timeliness",
   "check_type": "freshness",
@@ -599,12 +600,12 @@ RULES = [
   "is_active": "True",
   "description": "Latest load within SLA",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-GLD-010",
-  "dataset_id": "gold.fact_sales",
+  "rule_id": "R-RPT-010",
+  "dataset_id": "lh_sales.sales_report",
   "column_name": "",
   "dimension": "Completeness",
   "check_type": "row_count_min",
@@ -615,12 +616,12 @@ RULES = [
   "is_active": "True",
   "description": "Daily load must contain rows",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-GLD-011",
-  "dataset_id": "gold.fact_sales",
+  "rule_id": "R-RPT-011",
+  "dataset_id": "lh_sales.sales_report",
   "column_name": "",
   "dimension": "Volume",
   "check_type": "volume_change",
@@ -631,12 +632,12 @@ RULES = [
   "is_active": "True",
   "description": "Daily rows within +/-20% of 7-day average",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-GLD-012",
-  "dataset_id": "gold.fact_sales",
+  "rule_id": "R-RPT-012",
+  "dataset_id": "lh_sales.sales_report",
   "column_name": "",
   "dimension": "Schema",
   "check_type": "schema_drift",
@@ -647,12 +648,12 @@ RULES = [
   "is_active": "True",
   "description": "Schema must match registered schema",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-GLD-013",
-  "dataset_id": "gold.fact_sales",
+  "rule_id": "R-RPT-013",
+  "dataset_id": "lh_sales.sales_report",
   "column_name": "",
   "dimension": "Statistical",
   "check_type": "anomaly_zscore",
@@ -663,12 +664,12 @@ RULES = [
   "is_active": "True",
   "description": "Daily average gross amount z-score <= 3",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-DCU-001",
-  "dataset_id": "gold.dim_customer",
+  "rule_id": "R-CST-001",
+  "dataset_id": "lh_crm.customers",
   "column_name": "customer_id",
   "dimension": "Completeness",
   "check_type": "not_null",
@@ -679,12 +680,12 @@ RULES = [
   "is_active": "True",
   "description": "Customer id mandatory",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-DCU-002",
-  "dataset_id": "gold.dim_customer",
+  "rule_id": "R-CST-002",
+  "dataset_id": "lh_crm.customers",
   "column_name": "customer_id",
   "dimension": "Uniqueness",
   "check_type": "unique",
@@ -695,12 +696,12 @@ RULES = [
   "is_active": "True",
   "description": "Customer id unique",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-DCU-003",
-  "dataset_id": "gold.dim_customer",
+  "rule_id": "R-CST-003",
+  "dataset_id": "lh_crm.customers",
   "column_name": "customer_name",
   "dimension": "Completeness",
   "check_type": "not_null",
@@ -711,12 +712,12 @@ RULES = [
   "is_active": "True",
   "description": "Customer name present",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-DCU-004",
-  "dataset_id": "gold.dim_customer",
+  "rule_id": "R-CST-004",
+  "dataset_id": "lh_crm.customers",
   "column_name": "email",
   "dimension": "Validity",
   "check_type": "regex",
@@ -727,12 +728,12 @@ RULES = [
   "is_active": "True",
   "description": "Valid email format",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-DCU-005",
-  "dataset_id": "gold.dim_customer",
+  "rule_id": "R-CST-005",
+  "dataset_id": "lh_crm.customers",
   "column_name": "phone",
   "dimension": "Validity",
   "check_type": "regex",
@@ -743,12 +744,12 @@ RULES = [
   "is_active": "True",
   "description": "Valid phone format",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-DCU-006",
-  "dataset_id": "gold.dim_customer",
+  "rule_id": "R-CST-006",
+  "dataset_id": "lh_crm.customers",
   "column_name": "pan",
   "dimension": "Validity",
   "check_type": "regex",
@@ -759,12 +760,12 @@ RULES = [
   "is_active": "True",
   "description": "Valid PAN format",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-DCU-007",
-  "dataset_id": "gold.dim_customer",
+  "rule_id": "R-CST-007",
+  "dataset_id": "lh_crm.customers",
   "column_name": "gstin",
   "dimension": "Validity",
   "check_type": "regex",
@@ -775,12 +776,12 @@ RULES = [
   "is_active": "True",
   "description": "Valid GSTIN format",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-DCU-008",
-  "dataset_id": "gold.dim_customer",
+  "rule_id": "R-CST-008",
+  "dataset_id": "lh_crm.customers",
   "column_name": "pin_code",
   "dimension": "Validity",
   "check_type": "regex",
@@ -791,28 +792,28 @@ RULES = [
   "is_active": "True",
   "description": "Valid PIN code",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-DCU-009",
-  "dataset_id": "gold.dim_customer",
+  "rule_id": "R-CST-009",
+  "dataset_id": "lh_crm.customers",
   "column_name": "country_code",
   "dimension": "Accuracy",
   "check_type": "reference_match",
-  "params_json": "{\"ref_dataset\": \"ref.country\", \"ref_column\": \"country_code\"}",
+  "params_json": "{\"ref_dataset\": \"lh_crm.countries\", \"ref_column\": \"country_code\"}",
   "threshold_pct": "100.00",
   "severity": "Warning",
   "weight": "2",
   "is_active": "True",
   "description": "Country exists in reference table",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-DCU-010",
-  "dataset_id": "gold.dim_customer",
+  "rule_id": "R-CST-010",
+  "dataset_id": "lh_crm.customers",
   "column_name": "segment",
   "dimension": "Validity",
   "check_type": "allowed_values",
@@ -823,12 +824,12 @@ RULES = [
   "is_active": "True",
   "description": "Segment in agreed list",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-DCU-011",
-  "dataset_id": "gold.dim_customer",
+  "rule_id": "R-CST-011",
+  "dataset_id": "lh_crm.customers",
   "column_name": "",
   "dimension": "Consistency",
   "check_type": "custom_sql",
@@ -839,12 +840,12 @@ RULES = [
   "is_active": "True",
   "description": "Created date not in the future",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-DCU-012",
-  "dataset_id": "gold.dim_customer",
+  "rule_id": "R-CST-012",
+  "dataset_id": "lh_crm.customers",
   "column_name": "load_ts",
   "dimension": "Timeliness",
   "check_type": "freshness",
@@ -855,12 +856,12 @@ RULES = [
   "is_active": "True",
   "description": "Customer master refreshed within 7 days",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-DCU-013",
-  "dataset_id": "gold.dim_customer",
+  "rule_id": "R-CST-013",
+  "dataset_id": "lh_crm.customers",
   "column_name": "",
   "dimension": "Completeness",
   "check_type": "row_count_min",
@@ -871,12 +872,12 @@ RULES = [
   "is_active": "True",
   "description": "Customer table not empty",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-REF-001",
-  "dataset_id": "ref.country",
+  "rule_id": "R-CNT-001",
+  "dataset_id": "lh_crm.countries",
   "column_name": "country_code",
   "dimension": "Completeness",
   "check_type": "not_null",
@@ -887,12 +888,12 @@ RULES = [
   "is_active": "True",
   "description": "Country code mandatory",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-REF-002",
-  "dataset_id": "ref.country",
+  "rule_id": "R-CNT-002",
+  "dataset_id": "lh_crm.countries",
   "column_name": "country_code",
   "dimension": "Uniqueness",
   "check_type": "unique",
@@ -903,12 +904,12 @@ RULES = [
   "is_active": "True",
   "description": "Country code unique",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
-  "rule_id": "R-REF-003",
-  "dataset_id": "ref.country",
+  "rule_id": "R-CNT-003",
+  "dataset_id": "lh_crm.countries",
   "column_name": "",
   "dimension": "Completeness",
   "check_type": "row_count_min",
@@ -919,7 +920,7 @@ RULES = [
   "is_active": "True",
   "description": "Reference list not truncated",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-20 00:00:00"
  },
  {
@@ -935,7 +936,7 @@ RULES = [
   "is_active": "True",
   "description": "e2e regex on email",
   "version": "4",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-12-02 05:49:24.608670"
  },
  {
@@ -951,12 +952,12 @@ RULES = [
   "is_active": "True",
   "description": "e2e row_count_min on ",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-12-01 09:32:38.540843"
  },
  {
-  "rule_id": "R-BRZ-002",
-  "dataset_id": "bronze.sales_orders",
+  "rule_id": "R-INC-002",
+  "dataset_id": "lh_sales.orders_incoming",
   "column_name": "",
   "dimension": "Uniqueness",
   "check_type": "duplicate_rows",
@@ -967,7 +968,7 @@ RULES = [
   "is_active": "True",
   "description": "No exact duplicate rows (ingest retries)",
   "version": "3",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-12-02 06:47:13.788453"
  },
  {
@@ -983,12 +984,12 @@ RULES = [
   "is_active": "True",
   "description": "e2e not_null on lead_id",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-12-01 09:32:38.507263"
  },
  {
-  "rule_id": "R-BRZ-001",
-  "dataset_id": "bronze.sales_orders",
+  "rule_id": "R-INC-001",
+  "dataset_id": "lh_sales.orders_incoming",
   "column_name": "order_id",
   "dimension": "Completeness",
   "check_type": "not_null",
@@ -999,7 +1000,7 @@ RULES = [
   "is_active": "True",
   "description": "Order id must be present",
   "version": "2",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-11-30 13:10:29.308751"
  },
  {
@@ -1015,12 +1016,12 @@ RULES = [
   "is_active": "True",
   "description": "e2e unique on lead_id",
   "version": "1",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-12-01 09:32:38.518013"
  },
  {
-  "rule_id": "R-BRZ-007",
-  "dataset_id": "bronze.sales_orders",
+  "rule_id": "R-INC-007",
+  "dataset_id": "lh_sales.orders_incoming",
   "column_name": "load_ts",
   "dimension": "Uniqueness",
   "check_type": "unique",
@@ -1031,15 +1032,21 @@ RULES = [
   "is_active": "True",
   "description": "Uniq",
   "version": "2",
-  "modified_by": "restore_layers",
+  "modified_by": "flow_seed",
   "modified_at": "2026-12-01 10:05:45.154853"
  }
 ]
 
+def q(ids): return ",".join("'%s'" % i for i in ids)
+# remove the old-name entries (and the test runs made under them) so no layer names are left anywhere
+for t in ["dq_run", "dq_result", "dq_quarantine", "dq_profile", "dq_rule", "dq_dataset"]:
+    if "dataset_id" in spark.table(t).columns: spark.sql(f"DELETE FROM {t} WHERE dataset_id IN ({q(OLD_IDS)})")
+for t in ["dq_score_daily", "dq_dimension_daily", "dq_rule_coverage"]:
+    if "dataset_id" in spark.table(t).columns: spark.sql(f"DELETE FROM {t} WHERE dataset_id IN ({q(OLD_IDS)})")
+
 def upsert(table, key, rows):
     target = spark.table(table); cols = [f.name for f in target.schema]
-    ids = [r[key] for r in rows]
-    spark.sql(f"DELETE FROM {table} WHERE {key} IN (" + ",".join("'%s'" % i for i in ids) + ")")
+    spark.sql(f"DELETE FROM {table} WHERE {key} IN ({q([r[key] for r in rows])})")
     src = spark.createDataFrame([tuple((None if r.get(c) in (None, "") else str(r.get(c))) for c in cols) for r in rows], schema=", ".join(f"{c} string" for c in cols))
     src.select(*[F.col(f.name).cast(f.dataType) for f in target.schema]).write.mode("append").insertInto(table)
 upsert("dq_dataset", "dataset_id", DATASETS)

@@ -1,6 +1,6 @@
 {
   "properties": {
-    "description": "Daily entry point: runs pl_dq_gate_demo (Bronze -> Silver -> Gold with gates) for the load date, then pl_dq_master (config sync, checks on every dataset, reporting rebuild). The master step runs even when the gate blocks, so the dashboard shows the block; the run then ends as Failed. load_date empty = today (India time).",
+    "description": "Daily entry point: runs pl_dq_gate_demo (incoming -> validated -> sales report, with gates) for the load date, then pl_dq_master (config sync, checks on every dataset, reporting rebuild). The master step runs even when the gate blocks, so the dashboard shows the block; the run then ends as Failed. load_date empty = today (India time).",
     "parameters": {
       "load_date": {
         "type": "string",

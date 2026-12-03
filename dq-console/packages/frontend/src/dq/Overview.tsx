@@ -41,15 +41,15 @@ export function Overview({ onOpenResults, onOpenRule }: { onOpenResults: (id: st
   return (
     <>
       {blocked.length ? (
-        <div className="banner bad"><b>Promotion blocked:</b> {blocked.length} of {evs.length} datasets have Critical rule failures ({blocked.join(', ')}). Pipelines will not load these into Gold until fixed.</div>
+        <div className="banner bad"><b>Next step blocked:</b> {blocked.length} of {evs.length} datasets have Critical rule failures ({blocked.join(', ')}). Pipelines will not load these into Gold until fixed.</div>
       ) : (
-        <div className="banner">All datasets clear of Critical failures. Pipelines can promote to Gold.</div>
+        <div className="banner">All datasets clear of Critical failures. Pipelines can move on to the next step.</div>
       )}
       <div className="grid g5">
         <div className="card kpi"><div className="lbl">Overall DQ score</div><div className="val" style={{ color: scoreColor(overall) }}>{fmt(overall)}%</div><div className="note">Weighted by rule severity</div></div>
         <div className="card kpi"><div className="lbl">Datasets monitored</div><div className="val">{evs.length}</div><div className="note">{d.datasets.length - evs.length ? `${d.datasets.length - evs.length} retired` : 'all active'}</div></div>
         <div className="card kpi"><div className="lbl">Active rules</div><div className="val">{rulesN}</div><div className="note">{failingRules} failing</div></div>
-        <div className="card kpi"><div className="lbl">Critical failures</div><div className="val" style={{ color: crit ? 'var(--bad)' : 'var(--good)' }}>{crit}</div><div className="note">of {failingRules} failing rules · block promotion to Gold</div></div>
+        <div className="card kpi"><div className="lbl">Critical failures</div><div className="val" style={{ color: crit ? 'var(--bad)' : 'var(--good)' }}>{crit}</div><div className="note">of {failingRules} failing rules · block the next step</div></div>
         <div className="card kpi"><div className="lbl">Records in quarantine</div><div className="val">{qOpen.toLocaleString()}</div><div className="note">Awaiting remediation</div></div>
       </div>
       <h3 style={{ margin: '22px 0 10px', fontSize: 15 }}>Datasets</h3>
