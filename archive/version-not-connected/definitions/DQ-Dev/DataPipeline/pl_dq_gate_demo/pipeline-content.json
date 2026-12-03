@@ -1,0 +1,410 @@
+{
+  "properties": {
+    "activities": [
+      {
+        "name": "DQ incoming",
+        "type": "TridentNotebook",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebookId": "86ed6ca4-4e4c-43f8-be0c-530c9a2e9cc4",
+          "workspaceId": "6d46ec7d-3f23-41a9-aca2-78efe8b12cc9",
+          "parameters": {
+            "dataset_id": {
+              "value": "lh_sales.orders_incoming",
+              "type": "string"
+            },
+            "pipeline_run_id": {
+              "value": {
+                "value": "@pipeline().RunId",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "load_filter": {
+              "value": {
+                "value": "@concat('load_date = ''', pipeline().parameters.load_date, '''')",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "as_of_ts": {
+              "value": {
+                "value": "@concat(pipeline().parameters.load_date, ' 09:00:00')",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "fail_on_critical": {
+              "value": "false",
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "name": "Incoming gate",
+        "type": "IfCondition",
+        "dependsOn": [
+          {
+            "activity": "DQ incoming",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "typeProperties": {
+          "expression": {
+            "value": "@equals(json(activity('DQ incoming').output.result.exitValue).gate, 'PASS')",
+            "type": "Expression"
+          },
+          "ifFalseActivities": [
+            {
+              "name": "Stop - incoming blocked",
+              "type": "Fail",
+              "dependsOn": [
+                {
+                  "activity": "Teams - incoming blocked",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ],
+              "typeProperties": {
+                "message": {
+                  "value": "@concat('DQ gate blocked lh_sales.orders_incoming for load_date ', pipeline().parameters.load_date, '. Critical rules failed: ', string(json(activity('DQ incoming').output.result.exitValue).critical_failed_rules))",
+                  "type": "Expression"
+                },
+                "errorCode": "DQ_GATE_BLOCKED"
+              }
+            },
+            {
+              "name": "Teams - incoming blocked",
+              "type": "MicrosoftTeams",
+              "dependsOn": [],
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureOutput": false,
+                "secureInput": false
+              },
+              "typeProperties": {
+                "operationType": "SendMessageInChannel",
+                "content": "<p>DQ gate BLOCKED: lh_sales.orders_incoming, load date @{pipeline().parameters.load_date}. Critical rules failed: @{string(json(activity('DQ incoming').output.result.exitValue).critical_failed_rules)}. Pipeline run: @{pipeline().RunId}</p>",
+                "teamId": "027457fd-e9f7-4ed5-b421-908dbb5fc38e",
+                "channelId": "19:1WvmUwUNuDcw4Vc_RyY72sDViy6CZOXdg_q6yZFwVjs1@thread.tacv2"
+              },
+              "externalReferences": {
+                "connection": "ffac86bd-22d0-4501-b0df-2c8c5d0b5af8"
+              }
+            }
+          ],
+          "ifTrueActivities": []
+        }
+      },
+      {
+        "name": "Validate orders",
+        "description": "Incoming -> validated for the load date: drops null order ids and exact duplicates.",
+        "type": "TridentNotebook",
+        "dependsOn": [
+          {
+            "activity": "Incoming gate",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebookId": "2f8ffa49-3d7a-4ea1-a189-ed7d7820fd41",
+          "workspaceId": "6d46ec7d-3f23-41a9-aca2-78efe8b12cc9",
+          "parameters": {
+            "load_date": {
+              "value": {
+                "value": "@pipeline().parameters.load_date",
+                "type": "Expression"
+              },
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "name": "DQ validated",
+        "type": "TridentNotebook",
+        "dependsOn": [
+          {
+            "activity": "Validate orders",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebookId": "86ed6ca4-4e4c-43f8-be0c-530c9a2e9cc4",
+          "workspaceId": "6d46ec7d-3f23-41a9-aca2-78efe8b12cc9",
+          "parameters": {
+            "dataset_id": {
+              "value": "lh_sales.orders_validated",
+              "type": "string"
+            },
+            "pipeline_run_id": {
+              "value": {
+                "value": "@pipeline().RunId",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "load_filter": {
+              "value": {
+                "value": "@concat('load_date = ''', pipeline().parameters.load_date, '''')",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "as_of_ts": {
+              "value": {
+                "value": "@concat(pipeline().parameters.load_date, ' 09:00:00')",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "fail_on_critical": {
+              "value": "false",
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "name": "Gate passed",
+        "type": "IfCondition",
+        "dependsOn": [
+          {
+            "activity": "DQ validated",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "typeProperties": {
+          "expression": {
+            "value": "@equals(json(activity('DQ validated').output.result.exitValue).gate, 'PASS')",
+            "type": "Expression"
+          },
+          "ifFalseActivities": [
+            {
+              "name": "Stop pipeline",
+              "type": "Fail",
+              "dependsOn": [
+                {
+                  "activity": "Teams - validated blocked",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ],
+              "typeProperties": {
+                "message": {
+                  "value": "@concat('DQ gate blocked lh_sales.orders_validated for load_date ', pipeline().parameters.load_date, '. Critical rules failed: ', string(json(activity('DQ validated').output.result.exitValue).critical_failed_rules))",
+                  "type": "Expression"
+                },
+                "errorCode": "DQ_GATE_BLOCKED"
+              }
+            },
+            {
+              "name": "Teams - validated blocked",
+              "type": "MicrosoftTeams",
+              "dependsOn": [],
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureOutput": false,
+                "secureInput": false
+              },
+              "typeProperties": {
+                "operationType": "SendMessageInChannel",
+                "content": "<p>DQ gate BLOCKED: lh_sales.orders_validated, load date @{pipeline().parameters.load_date}. Critical rules failed: @{string(json(activity('DQ validated').output.result.exitValue).critical_failed_rules)}. Pipeline run: @{pipeline().RunId}</p>",
+                "teamId": "027457fd-e9f7-4ed5-b421-908dbb5fc38e",
+                "channelId": "19:1WvmUwUNuDcw4Vc_RyY72sDViy6CZOXdg_q6yZFwVjs1@thread.tacv2"
+              },
+              "externalReferences": {
+                "connection": "ffac86bd-22d0-4501-b0df-2c8c5d0b5af8"
+              }
+            }
+          ],
+          "ifTrueActivities": [
+            {
+              "name": "Build sales report",
+              "description": "Validated -> sales report for the load date: drops rows without a customer and duplicate order ids.",
+              "type": "TridentNotebook",
+              "dependsOn": [],
+              "policy": {
+                "timeout": "0.02:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureOutput": false,
+                "secureInput": false
+              },
+              "typeProperties": {
+                "notebookId": "bf4d6fdc-93f4-445a-b44b-2fa8ee3727c1",
+                "workspaceId": "6d46ec7d-3f23-41a9-aca2-78efe8b12cc9",
+                "parameters": {
+                  "load_date": {
+                    "value": {
+                      "value": "@pipeline().parameters.load_date",
+                      "type": "Expression"
+                    },
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "DQ sales report",
+        "type": "TridentNotebook",
+        "dependsOn": [
+          {
+            "activity": "Gate passed",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebookId": "86ed6ca4-4e4c-43f8-be0c-530c9a2e9cc4",
+          "workspaceId": "6d46ec7d-3f23-41a9-aca2-78efe8b12cc9",
+          "parameters": {
+            "dataset_id": {
+              "value": "lh_sales.sales_report",
+              "type": "string"
+            },
+            "pipeline_run_id": {
+              "value": {
+                "value": "@pipeline().RunId",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "load_filter": {
+              "value": {
+                "value": "@concat('load_date = ''', pipeline().parameters.load_date, '''')",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "as_of_ts": {
+              "value": {
+                "value": "@concat(pipeline().parameters.load_date, ' 09:00:00')",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "fail_on_critical": {
+              "value": "false",
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "name": "Sales report gate",
+        "type": "IfCondition",
+        "dependsOn": [
+          {
+            "activity": "DQ sales report",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "typeProperties": {
+          "expression": {
+            "value": "@equals(json(activity('DQ sales report').output.result.exitValue).gate, 'PASS')",
+            "type": "Expression"
+          },
+          "ifTrueActivities": [],
+          "ifFalseActivities": [
+            {
+              "name": "Teams - sales report blocked",
+              "type": "MicrosoftTeams",
+              "dependsOn": [],
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureOutput": false,
+                "secureInput": false
+              },
+              "typeProperties": {
+                "operationType": "SendMessageInChannel",
+                "content": "<p>DQ check FAILED after building the sales report: lh_sales.sales_report, load date @{pipeline().parameters.load_date}. Critical rules failed: @{string(json(activity('DQ sales report').output.result.exitValue).critical_failed_rules)}. Pipeline run: @{pipeline().RunId}</p>",
+                "teamId": "027457fd-e9f7-4ed5-b421-908dbb5fc38e",
+                "channelId": "19:1WvmUwUNuDcw4Vc_RyY72sDViy6CZOXdg_q6yZFwVjs1@thread.tacv2"
+              },
+              "externalReferences": {
+                "connection": "ffac86bd-22d0-4501-b0df-2c8c5d0b5af8"
+              }
+            },
+            {
+              "name": "Stop - sales report failed",
+              "type": "Fail",
+              "dependsOn": [
+                {
+                  "activity": "Teams - sales report blocked",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ],
+              "typeProperties": {
+                "message": {
+                  "value": "@concat('DQ check failed on lh_sales.sales_report for load_date ', pipeline().parameters.load_date, '. Critical rules failed: ', string(json(activity('DQ sales report').output.result.exitValue).critical_failed_rules))",
+                  "type": "Expression"
+                },
+                "errorCode": "DQ_SALES_REPORT_FAILED"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "parameters": {
+      "load_date": {
+        "type": "string",
+        "defaultValue": "2026-11-13"
+      }
+    }
+  }
+}

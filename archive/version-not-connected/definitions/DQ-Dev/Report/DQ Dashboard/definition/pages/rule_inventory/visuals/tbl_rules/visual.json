@@ -1,0 +1,181 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.0.0/schema.json",
+  "name": "tbl_rules",
+  "position": {
+    "x": 20,
+    "y": 300,
+    "z": 0,
+    "width": 1240,
+    "height": 410,
+    "tabOrder": 2
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "drillFilterOtherVisuals": true,
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule"
+                    }
+                  },
+                  "Property": "rule_id"
+                }
+              },
+              "queryRef": "dq_rule.rule_id",
+              "nativeQueryRef": "rule_id",
+              "displayName": "Rule"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule"
+                    }
+                  },
+                  "Property": "dataset_id"
+                }
+              },
+              "queryRef": "dq_rule.dataset_id",
+              "nativeQueryRef": "dataset_id",
+              "displayName": "Table"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule"
+                    }
+                  },
+                  "Property": "column_name"
+                }
+              },
+              "queryRef": "dq_rule.column_name",
+              "nativeQueryRef": "column_name",
+              "displayName": "Column"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule"
+                    }
+                  },
+                  "Property": "dimension"
+                }
+              },
+              "queryRef": "dq_rule.dimension",
+              "nativeQueryRef": "dimension",
+              "displayName": "Dimension"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule"
+                    }
+                  },
+                  "Property": "check_type"
+                }
+              },
+              "queryRef": "dq_rule.check_type",
+              "nativeQueryRef": "check_type",
+              "displayName": "Check"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule"
+                    }
+                  },
+                  "Property": "severity"
+                }
+              },
+              "queryRef": "dq_rule.severity",
+              "nativeQueryRef": "severity",
+              "displayName": "Severity"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule"
+                    }
+                  },
+                  "Property": "threshold_pct"
+                }
+              },
+              "queryRef": "dq_rule.threshold_pct",
+              "nativeQueryRef": "threshold_pct",
+              "displayName": "Threshold %"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule"
+                    }
+                  },
+                  "Property": "is_active"
+                }
+              },
+              "queryRef": "dq_rule.is_active",
+              "nativeQueryRef": "is_active",
+              "displayName": "Active"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule"
+                    }
+                  },
+                  "Property": "description"
+                }
+              },
+              "queryRef": "dq_rule.description",
+              "nativeQueryRef": "description",
+              "displayName": "Description"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Rules'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

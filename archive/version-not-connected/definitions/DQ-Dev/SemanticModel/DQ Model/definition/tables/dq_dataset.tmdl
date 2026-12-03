@@ -1,0 +1,79 @@
+table dq_dataset
+
+	column dataset_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: dataset_id
+
+	column lakehouse
+		dataType: string
+		summarizeBy: none
+		sourceColumn: lakehouse
+
+	column schema_name
+		dataType: string
+		summarizeBy: none
+		sourceColumn: schema_name
+
+	column table_name
+		dataType: string
+		summarizeBy: none
+		sourceColumn: table_name
+
+	column layer
+		dataType: string
+		summarizeBy: none
+		sourceColumn: layer
+
+	column domain
+		dataType: string
+		summarizeBy: none
+		sourceColumn: domain
+
+	column primary_key
+		dataType: string
+		summarizeBy: none
+		sourceColumn: primary_key
+
+	column owner_email
+		dataType: string
+		summarizeBy: none
+		sourceColumn: owner_email
+
+	column sla_hours
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: sla_hours
+
+	column load_date_column
+		dataType: string
+		summarizeBy: none
+		sourceColumn: load_date_column
+
+	column pii_columns
+		dataType: string
+		summarizeBy: none
+		sourceColumn: pii_columns
+
+	column is_active
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_active
+
+	column workspace_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: workspace_id
+
+	column lakehouse_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: lakehouse_id
+
+	partition dq_dataset = entity
+		mode: directLake
+		source
+			entityName: dq_dataset
+			schemaName: dbo
+			expressionSource: DatabaseQuery
+

@@ -1,0 +1,37 @@
+relationship dq_rule_dataset
+	fromColumn: dq_rule.dataset_id
+	toColumn: dq_dataset.dataset_id
+
+relationship dq_run_dataset
+	fromColumn: dq_run.dataset_id
+	toColumn: dq_dataset.dataset_id
+
+relationship dq_result_dataset
+	fromColumn: dq_result.dataset_id
+	toColumn: dq_dataset.dataset_id
+
+relationship dq_quarantine_dataset
+	fromColumn: dq_quarantine.dataset_id
+	toColumn: dq_dataset.dataset_id
+
+relationship dq_score_daily_dataset
+	fromColumn: dq_score_daily.dataset_id
+	toColumn: dq_dataset.dataset_id
+
+relationship dq_dimension_daily_dataset
+	fromColumn: dq_dimension_daily.dataset_id
+	toColumn: dq_dataset.dataset_id
+
+relationship dq_rule_coverage_dataset
+	fromColumn: dq_rule_coverage.dataset_id
+	toColumn: dq_dataset.dataset_id
+
+relationship dq_result_run
+	isActive: false
+	fromColumn: dq_result.run_id
+	toColumn: dq_run.run_id
+
+relationship dq_profile_dataset
+	fromColumn: dq_profile.dataset_id
+	toColumn: dq_dataset.dataset_id
+

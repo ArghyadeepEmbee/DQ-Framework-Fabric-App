@@ -1,0 +1,170 @@
+[
+  {
+    "id": "26ea7dde-c4a3-4187-a3ae-b67a1078dcdb",
+    "type": "Dashboard",
+    "displayName": "DQ Alerts",
+    "description": ""
+  },
+  {
+    "id": "9362fbc5-d6fe-4d76-9f3f-ab94082a2083",
+    "type": "Report",
+    "displayName": "DQ Dashboard",
+    "description": ""
+  },
+  {
+    "id": "bfe7fda6-e93b-451e-a3d1-e7b17de73d08",
+    "type": "SemanticModel",
+    "displayName": "DQ Model",
+    "description": ""
+  },
+  {
+    "id": "ff8c3dbd-32a1-4177-8318-962543687438",
+    "type": "SQLEndpoint",
+    "displayName": "lh_dq",
+    "description": ""
+  },
+  {
+    "id": "92f081a0-e7fc-402a-85ba-94de81d11ca0",
+    "type": "SQLEndpoint",
+    "displayName": "sqldb_dq_config",
+    "description": ""
+  },
+  {
+    "id": "b9d02a70-7679-4d1d-b144-67f645a04884",
+    "type": "SQLEndpoint",
+    "displayName": "lh_dq_demo2",
+    "description": ""
+  },
+  {
+    "id": "34f9e3f7-888c-4c9f-8034-f38cfeac0250",
+    "type": "Lakehouse",
+    "displayName": "lh_dq",
+    "description": ""
+  },
+  {
+    "id": "ebc30c0f-f4da-4054-88c9-d44d5b3f9751",
+    "type": "Notebook",
+    "displayName": "nb_dq_backfill",
+    "description": "New notebook"
+  },
+  {
+    "id": "86ed6ca4-4e4c-43f8-be0c-530c9a2e9cc4",
+    "type": "Notebook",
+    "displayName": "nb_dq_engine",
+    "description": "New notebook"
+  },
+  {
+    "id": "f9d591a2-d57e-4bb5-a8a9-c87a4450940f",
+    "type": "Notebook",
+    "displayName": "nb_dq_lib",
+    "description": "New notebook"
+  },
+  {
+    "id": "5fe519b3-3ad4-4ecd-8856-060f89909869",
+    "type": "Notebook",
+    "displayName": "nb_dq_profile",
+    "description": "New notebook"
+  },
+  {
+    "id": "c365d194-a3de-496c-b543-d6ae18d87274",
+    "type": "Notebook",
+    "displayName": "nb_dq_setup",
+    "description": "New notebook"
+  },
+  {
+    "id": "7c3b99eb-6f44-48ad-9a63-34ca458c6ece",
+    "type": "DataPipeline",
+    "displayName": "pl_dq_master",
+    "description": ""
+  },
+  {
+    "id": "02493e46-a015-4e08-bb1b-8a27cf79e2b2",
+    "type": "Notebook",
+    "displayName": "nb_dq_reporting",
+    "description": ""
+  },
+  {
+    "id": "121fd759-8f5c-4aa9-a35d-29385207d0a2",
+    "type": "Notebook",
+    "displayName": "nb_dq_maintenance",
+    "description": ""
+  },
+  {
+    "id": "bac33bd4-4efc-4f56-9a72-af81e15fe4c8",
+    "type": "SQLDatabase",
+    "displayName": "sqldb_dq_config",
+    "description": ""
+  },
+  {
+    "id": "2620f756-5c42-4064-82aa-6f5a48e73de6",
+    "type": "Notebook",
+    "displayName": "nb_dq_config_sync",
+    "description": ""
+  },
+  {
+    "id": "9d57f57d-4f2a-4995-a1ae-a756f53c8981",
+    "type": "AppBackend",
+    "displayName": "dq-console",
+    "description": ""
+  },
+  {
+    "id": "41085113-2d2f-490f-9cf4-80d2f488e3ef",
+    "type": "DataPipeline",
+    "displayName": "pl_dq_orchestrator",
+    "description": ""
+  },
+  {
+    "id": "3389d7b5-e7a8-44f3-a632-149ea812e695",
+    "type": "UserDataFunction",
+    "displayName": "dq_console_connector",
+    "description": ""
+  },
+  {
+    "id": "b2abefd4-c370-489c-97a6-4c629702964d",
+    "type": "Lakehouse",
+    "displayName": "lh_dq_demo2",
+    "description": ""
+  },
+  {
+    "id": "2ac8c089-6020-4ca7-8882-68df3e507f96",
+    "type": "GraphQLApi",
+    "displayName": "dq_console_gql",
+    "description": ""
+  },
+  {
+    "id": "5779fb9f-6717-48c5-ba45-1ce1c516ffad",
+    "type": "UserDataFunction",
+    "displayName": "dq-console",
+    "description": ""
+  },
+  {
+    "id": "78c1d199-87fe-4d0f-b69a-c7abcd1038b7",
+    "type": "DataPipeline",
+    "displayName": "pl_dq_gate",
+    "description": ""
+  },
+  {
+    "id": "bdacd17f-7d1a-4804-a2e5-0133201f39ae",
+    "type": "DataPipeline",
+    "displayName": "pl_dq_gate_demo",
+    "description": ""
+  },
+  {
+    "id": "2f8ffa49-3d7a-4ea1-a189-ed7d7820fd41",
+    "type": "Notebook",
+    "displayName": "nb_dq_validate_orders",
+    "description": ""
+  },
+  {
+    "id": "bf4d6fdc-93f4-445a-b44b-2fa8ee3727c1",
+    "type": "Notebook",
+    "displayName": "nb_dq_build_sales_report",
+    "description": ""
+  },
+  {
+    "id": "9eccf2ed-8364-4e2f-9f9d-abc4a43832fd",
+    "type": "Notebook",
+    "displayName": "nb_dq_add_day",
+    "description": ""
+  }
+]

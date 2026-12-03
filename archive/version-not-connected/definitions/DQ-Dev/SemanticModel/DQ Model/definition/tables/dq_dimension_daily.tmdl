@@ -1,0 +1,43 @@
+table dq_dimension_daily
+
+	measure 'Dimension Score' = AVERAGE ( dq_dimension_daily[dimension_score] )
+		formatString: 0.00
+
+	column run_date
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: run_date
+
+	column dataset_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: dataset_id
+
+	column dimension
+		dataType: string
+		summarizeBy: none
+		sourceColumn: dimension
+
+	column dimension_score
+		dataType: double
+		summarizeBy: none
+		sourceColumn: dimension_score
+
+	column rules_failed
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: rules_failed
+
+	column rules_total
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: rules_total
+
+	partition dq_dimension_daily = entity
+		mode: directLake
+		source
+			entityName: dq_dimension_daily
+			schemaName: dbo
+			expressionSource: DatabaseQuery
+

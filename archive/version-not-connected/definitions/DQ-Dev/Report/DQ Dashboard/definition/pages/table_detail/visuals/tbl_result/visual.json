@@ -1,0 +1,211 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.0.0/schema.json",
+  "name": "tbl_result",
+  "position": {
+    "x": 340,
+    "y": 84,
+    "z": 0,
+    "width": 920,
+    "height": 626,
+    "tabOrder": 4
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "drillFilterOtherVisuals": true,
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_result"
+                    }
+                  },
+                  "Property": "run_date"
+                }
+              },
+              "queryRef": "dq_result.run_date",
+              "nativeQueryRef": "run_date",
+              "displayName": "Run date"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_result"
+                    }
+                  },
+                  "Property": "dataset_id"
+                }
+              },
+              "queryRef": "dq_result.dataset_id",
+              "nativeQueryRef": "dataset_id",
+              "displayName": "Table"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_result"
+                    }
+                  },
+                  "Property": "rule_id"
+                }
+              },
+              "queryRef": "dq_result.rule_id",
+              "nativeQueryRef": "rule_id",
+              "displayName": "Rule"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_result"
+                    }
+                  },
+                  "Property": "dimension"
+                }
+              },
+              "queryRef": "dq_result.dimension",
+              "nativeQueryRef": "dimension",
+              "displayName": "Dimension"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_result"
+                    }
+                  },
+                  "Property": "check_type"
+                }
+              },
+              "queryRef": "dq_result.check_type",
+              "nativeQueryRef": "check_type",
+              "displayName": "Check"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_result"
+                    }
+                  },
+                  "Property": "column_name"
+                }
+              },
+              "queryRef": "dq_result.column_name",
+              "nativeQueryRef": "column_name",
+              "displayName": "Column"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_result"
+                    }
+                  },
+                  "Property": "severity"
+                }
+              },
+              "queryRef": "dq_result.severity",
+              "nativeQueryRef": "severity",
+              "displayName": "Severity"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_result"
+                    }
+                  },
+                  "Property": "status"
+                }
+              },
+              "queryRef": "dq_result.status",
+              "nativeQueryRef": "status",
+              "displayName": "Status"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_result"
+                    }
+                  },
+                  "Property": "records_checked"
+                }
+              },
+              "queryRef": "dq_result.records_checked",
+              "nativeQueryRef": "records_checked",
+              "displayName": "Rows checked"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_result"
+                    }
+                  },
+                  "Property": "records_failed"
+                }
+              },
+              "queryRef": "dq_result.records_failed",
+              "nativeQueryRef": "records_failed",
+              "displayName": "Rows failed"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_result"
+                    }
+                  },
+                  "Property": "pass_pct"
+                }
+              },
+              "queryRef": "dq_result.pass_pct",
+              "nativeQueryRef": "pass_pct",
+              "displayName": "Pass %"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Rule results'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

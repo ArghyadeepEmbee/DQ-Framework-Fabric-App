@@ -1,0 +1,39 @@
+table dq_rule_coverage
+
+	column dataset_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: dataset_id
+
+	column layer
+		dataType: string
+		summarizeBy: none
+		sourceColumn: layer
+
+	column domain
+		dataType: string
+		summarizeBy: none
+		sourceColumn: domain
+
+	column active_rules
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: active_rules
+
+	column critical_rules
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: critical_rules
+
+	column dimensions_covered
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: dimensions_covered
+
+	partition dq_rule_coverage = entity
+		mode: directLake
+		source
+			entityName: dq_rule_coverage
+			schemaName: dbo
+			expressionSource: DatabaseQuery
+

@@ -1,0 +1,147 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.0.0/schema.json",
+  "name": "line_score",
+  "position": {
+    "x": 510,
+    "y": 210,
+    "z": 0,
+    "width": 750,
+    "height": 490,
+    "tabOrder": 8
+  },
+  "visual": {
+    "visualType": "lineChart",
+    "drillFilterOtherVisuals": true,
+    "query": {
+      "queryState": {
+        "Category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_score_daily"
+                    }
+                  },
+                  "Property": "run_date"
+                }
+              },
+              "queryRef": "dq_score_daily.run_date",
+              "nativeQueryRef": "run_date",
+              "displayName": "Run date"
+            }
+          ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_score_daily"
+                    }
+                  },
+                  "Property": "Overall DQ Score"
+                }
+              },
+              "queryRef": "dq_score_daily.Overall DQ Score",
+              "nativeQueryRef": "Overall DQ Score",
+              "displayName": "DQ score"
+            }
+          ]
+        },
+        "Series": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_score_daily"
+                    }
+                  },
+                  "Property": "dataset_id"
+                }
+              },
+              "queryRef": "dq_score_daily.dataset_id",
+              "nativeQueryRef": "dataset_id",
+              "displayName": "Table"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "categoryAxis": [
+        {
+          "properties": {
+            "showAxisTitle": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "valueAxis": [
+        {
+          "properties": {
+            "showAxisTitle": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "legend": [
+        {
+          "properties": {
+            "showTitle": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            },
+            "position": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Top'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'DQ score trend by table'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

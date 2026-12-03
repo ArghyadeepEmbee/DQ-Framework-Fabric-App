@@ -1,0 +1,151 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.0.0/schema.json",
+  "name": "tbl_q",
+  "position": {
+    "x": 340,
+    "y": 84,
+    "z": 0,
+    "width": 920,
+    "height": 626,
+    "tabOrder": 4
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "drillFilterOtherVisuals": true,
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_quarantine"
+                    }
+                  },
+                  "Property": "run_date"
+                }
+              },
+              "queryRef": "dq_quarantine.run_date",
+              "nativeQueryRef": "run_date",
+              "displayName": "Run date"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_quarantine"
+                    }
+                  },
+                  "Property": "dataset_id"
+                }
+              },
+              "queryRef": "dq_quarantine.dataset_id",
+              "nativeQueryRef": "dataset_id",
+              "displayName": "Table"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_quarantine"
+                    }
+                  },
+                  "Property": "rule_id"
+                }
+              },
+              "queryRef": "dq_quarantine.rule_id",
+              "nativeQueryRef": "rule_id",
+              "displayName": "Rule"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_quarantine"
+                    }
+                  },
+                  "Property": "record_key"
+                }
+              },
+              "queryRef": "dq_quarantine.record_key",
+              "nativeQueryRef": "record_key",
+              "displayName": "Record key"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_quarantine"
+                    }
+                  },
+                  "Property": "failure_reason"
+                }
+              },
+              "queryRef": "dq_quarantine.failure_reason",
+              "nativeQueryRef": "failure_reason",
+              "displayName": "Why it failed"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_quarantine"
+                    }
+                  },
+                  "Property": "remediation_status"
+                }
+              },
+              "queryRef": "dq_quarantine.remediation_status",
+              "nativeQueryRef": "remediation_status",
+              "displayName": "Fix status"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_quarantine"
+                    }
+                  },
+                  "Property": "record_json"
+                }
+              },
+              "queryRef": "dq_quarantine.record_json",
+              "nativeQueryRef": "record_json",
+              "displayName": "Row data"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Quarantined records'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

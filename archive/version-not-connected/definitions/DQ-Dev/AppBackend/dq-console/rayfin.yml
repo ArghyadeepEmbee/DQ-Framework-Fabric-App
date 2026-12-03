@@ -1,0 +1,50 @@
+services:
+  auth:
+    expiryInMinutes: 60
+    password:
+      enabled: false
+    fabric:
+      enabled: true
+      externalEntraExchange: true
+    allowedRedirectUris:
+    - http://localhost:5173
+    - http://localhost:5174
+    - http://127.0.0.1:5174
+    enabled: true
+  data:
+    dialect: ''
+    allowIntrospection: false
+    enabled: false
+  storage:
+    enabled: false
+  staticHosting:
+    indexDocument: index.html
+    anonymousAccess: false
+    embedded:
+      only: false
+    enabled: true
+  functions:
+    auth:
+      type: application
+    enabled: true
+connectors:
+  dqmodel:
+    connector: fabric-semanticmodel
+    version: 1
+    operations:
+    - name: executeQuery
+    auth:
+      type: delegated
+    config:
+      workspaceId: 6d46ec7d-3f23-41a9-aca2-78efe8b12cc9
+      itemId: bfe7fda6-e93b-451e-a3d1-e7b17de73d08
+  dqconfig:
+    connector: fabric-sqldatabase
+    operations:
+    - name: read
+    - name: create
+    auth:
+      type: application
+    config:
+      workspaceId: 6d46ec7d-3f23-41a9-aca2-78efe8b12cc9
+      itemId: bac33bd4-4efc-4f56-9a72-af81e15fe4c8

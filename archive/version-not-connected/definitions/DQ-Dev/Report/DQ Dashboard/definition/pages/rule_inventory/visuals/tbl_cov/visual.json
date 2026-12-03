@@ -1,0 +1,136 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.0.0/schema.json",
+  "name": "tbl_cov",
+  "position": {
+    "x": 20,
+    "y": 84,
+    "z": 0,
+    "width": 1240,
+    "height": 200,
+    "tabOrder": 1
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "drillFilterOtherVisuals": true,
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule_coverage"
+                    }
+                  },
+                  "Property": "dataset_id"
+                }
+              },
+              "queryRef": "dq_rule_coverage.dataset_id",
+              "nativeQueryRef": "dataset_id",
+              "displayName": "Table"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule_coverage"
+                    }
+                  },
+                  "Property": "layer"
+                }
+              },
+              "queryRef": "dq_rule_coverage.layer",
+              "nativeQueryRef": "layer",
+              "displayName": "Layer"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule_coverage"
+                    }
+                  },
+                  "Property": "domain"
+                }
+              },
+              "queryRef": "dq_rule_coverage.domain",
+              "nativeQueryRef": "domain",
+              "displayName": "Domain"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule_coverage"
+                    }
+                  },
+                  "Property": "active_rules"
+                }
+              },
+              "queryRef": "dq_rule_coverage.active_rules",
+              "nativeQueryRef": "active_rules",
+              "displayName": "Active rules"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule_coverage"
+                    }
+                  },
+                  "Property": "critical_rules"
+                }
+              },
+              "queryRef": "dq_rule_coverage.critical_rules",
+              "nativeQueryRef": "critical_rules",
+              "displayName": "Critical rules"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dq_rule_coverage"
+                    }
+                  },
+                  "Property": "dimensions_covered"
+                }
+              },
+              "queryRef": "dq_rule_coverage.dimensions_covered",
+              "nativeQueryRef": "dimensions_covered",
+              "displayName": "Dimensions covered"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Rule coverage by table'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

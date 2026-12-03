@@ -1,0 +1,50 @@
+[
+  {
+    "id": "d05fced2-2e37-4a50-ba02-979a496253c1",
+    "type": "SQLEndpoint",
+    "displayName": "lh_sales",
+    "description": ""
+  },
+  {
+    "id": "c86fc4f0-873d-431f-b6e2-7ea849fe2b7b",
+    "type": "SQLEndpoint",
+    "displayName": "lh_crm",
+    "description": ""
+  },
+  {
+    "id": "94e0317a-a5fc-4290-84c7-57bdcc26e5c9",
+    "type": "SQLEndpoint",
+    "displayName": "lh_retail",
+    "description": ""
+  },
+  {
+    "id": "a3797c6f-d792-4392-a00b-80e52cbd3af9",
+    "type": "SQLEndpoint",
+    "displayName": "lh_marketing",
+    "description": ""
+  },
+  {
+    "id": "d596839f-ff04-4463-a46c-6aff822ebf89",
+    "type": "Lakehouse",
+    "displayName": "lh_sales",
+    "description": ""
+  },
+  {
+    "id": "9b35d61b-3089-43fd-867d-1dbe46321aba",
+    "type": "Lakehouse",
+    "displayName": "lh_crm",
+    "description": ""
+  },
+  {
+    "id": "31db3fe8-f74b-43b5-8948-5d589514011e",
+    "type": "Lakehouse",
+    "displayName": "lh_retail",
+    "description": ""
+  },
+  {
+    "id": "165926ce-73b4-45b0-81d4-149f9a267d70",
+    "type": "Lakehouse",
+    "displayName": "lh_marketing",
+    "description": ""
+  }
+]

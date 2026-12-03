@@ -1,0 +1,6 @@
+expression DatabaseQuery =
+		let
+		    database = Sql.Database("ckmyu4mnjwou3l42vpr5zjbmwi-pxwem3jdh6uudlfcpdx6rmjmze.datawarehouse.fabric.microsoft.com", "ff8c3dbd-32a1-4177-8318-962543687438")
+		in
+		    database
+

@@ -1,0 +1,101 @@
+table dq_result
+
+	measure 'Failing Critical' = SUMX ( VALUES ( dq_score_daily[dataset_id] ), VAR d = CALCULATE ( MAX ( dq_score_daily[run_date] ) ) VAR rid = CALCULATE ( MAX ( dq_score_daily[run_id] ), dq_score_daily[run_date] = d ) RETURN CALCULATE ( COUNTROWS ( dq_result ), dq_result[run_id] = rid, dq_result[severity] = "Critical", dq_result[status] IN { "Fail", "Error" } ) + 0 )
+		formatString: 0
+
+	measure 'Rule Pass Rate' = DIVIDE ( SUMX ( VALUES ( dq_score_daily[dataset_id] ), VAR d = CALCULATE ( MAX ( dq_score_daily[run_date] ) ) VAR rid = CALCULATE ( MAX ( dq_score_daily[run_id] ), dq_score_daily[run_date] = d ) RETURN CALCULATE ( COUNTROWS ( dq_result ), dq_result[run_id] = rid, dq_result[status] = "Pass" ) + 0 ), SUMX ( VALUES ( dq_score_daily[dataset_id] ), VAR d = CALCULATE ( MAX ( dq_score_daily[run_date] ) ) VAR rid = CALCULATE ( MAX ( dq_score_daily[run_id] ), dq_score_daily[run_date] = d ) RETURN CALCULATE ( COUNTROWS ( dq_result ), dq_result[run_id] = rid ) + 0 ) )
+		formatString: 0.0%
+
+	column run_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: run_id
+
+	column rule_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: rule_id
+
+	column dataset_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: dataset_id
+
+	column dimension
+		dataType: string
+		summarizeBy: none
+		sourceColumn: dimension
+
+	column check_type
+		dataType: string
+		summarizeBy: none
+		sourceColumn: check_type
+
+	column column_name
+		dataType: string
+		summarizeBy: none
+		sourceColumn: column_name
+
+	column severity
+		dataType: string
+		summarizeBy: none
+		sourceColumn: severity
+
+	column weight
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: weight
+
+	column records_checked
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: records_checked
+
+	column records_failed
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: records_failed
+
+	column pass_pct
+		dataType: double
+		summarizeBy: none
+		sourceColumn: pass_pct
+
+	column metric_value
+		dataType: double
+		summarizeBy: none
+		sourceColumn: metric_value
+
+	column threshold_pct
+		dataType: double
+		summarizeBy: none
+		sourceColumn: threshold_pct
+
+	column status
+		dataType: string
+		summarizeBy: none
+		sourceColumn: status
+
+	column sample_failed_keys
+		dataType: string
+		summarizeBy: none
+		sourceColumn: sample_failed_keys
+
+	column error_message
+		dataType: string
+		summarizeBy: none
+		sourceColumn: error_message
+
+	column run_date
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: run_date
+
+	partition dq_result = entity
+		mode: directLake
+		source
+			entityName: dq_result
+			schemaName: dbo
+			expressionSource: DatabaseQuery
+

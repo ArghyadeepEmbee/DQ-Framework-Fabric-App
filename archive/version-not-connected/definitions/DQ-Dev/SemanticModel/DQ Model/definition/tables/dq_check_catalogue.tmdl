@@ -1,0 +1,44 @@
+table dq_check_catalogue
+
+	column dimension
+		dataType: string
+		summarizeBy: none
+		sourceColumn: dimension
+
+	column check_type
+		dataType: string
+		summarizeBy: none
+		sourceColumn: check_type
+
+	column level
+		dataType: string
+		summarizeBy: none
+		sourceColumn: level
+
+	column description
+		dataType: string
+		summarizeBy: none
+		sourceColumn: description
+
+	column params_example
+		dataType: string
+		summarizeBy: none
+		sourceColumn: params_example
+
+	column default_threshold
+		dataType: string
+		summarizeBy: none
+		sourceColumn: default_threshold
+
+	column default_severity
+		dataType: string
+		summarizeBy: none
+		sourceColumn: default_severity
+
+	partition dq_check_catalogue = entity
+		mode: directLake
+		source
+			entityName: dq_check_catalogue
+			schemaName: dbo
+			expressionSource: DatabaseQuery
+

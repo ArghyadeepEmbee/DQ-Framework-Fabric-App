@@ -1,0 +1,286 @@
+{
+  "$schema": "https://github.com/Azure/data-api-builder/releases/download/v1.5.56/dab.draft.schema.json",
+  "entities": {
+    "DatasetEdit": {
+      "source": "dbo.dataset_edit",
+      "permissions": [
+        {
+          "role": "authenticated",
+          "actions": [
+            "create",
+            "read"
+          ]
+        }
+      ],
+      "x-schema": {
+        "fields": {
+          "edit_id": {
+            "dbType": "INT",
+            "nullable": false
+          },
+          "dataset_id": {
+            "dbType": "NVARCHAR(100)",
+            "nullable": false
+          },
+          "lakehouse": {
+            "dbType": "NVARCHAR(100)",
+            "nullable": true
+          },
+          "schema_name": {
+            "dbType": "NVARCHAR(100)",
+            "nullable": true
+          },
+          "table_name": {
+            "dbType": "NVARCHAR(200)",
+            "nullable": false
+          },
+          "layer": {
+            "dbType": "NVARCHAR(20)",
+            "nullable": true
+          },
+          "domain": {
+            "dbType": "NVARCHAR(100)",
+            "nullable": true
+          },
+          "primary_key": {
+            "dbType": "NVARCHAR(200)",
+            "nullable": true
+          },
+          "owner_email": {
+            "dbType": "NVARCHAR(200)",
+            "nullable": true
+          },
+          "sla_hours": {
+            "dbType": "INT",
+            "nullable": true
+          },
+          "load_date_column": {
+            "dbType": "NVARCHAR(100)",
+            "nullable": true
+          },
+          "pii_columns": {
+            "dbType": "NVARCHAR(400)",
+            "nullable": true
+          },
+          "workspace_id": {
+            "dbType": "NVARCHAR(100)",
+            "nullable": true
+          },
+          "lakehouse_id": {
+            "dbType": "NVARCHAR(100)",
+            "nullable": true
+          },
+          "is_active": {
+            "dbType": "BIT",
+            "nullable": false
+          },
+          "modified_by": {
+            "dbType": "NVARCHAR(200)",
+            "nullable": true
+          },
+          "modified_at": {
+            "dbType": "DATETIME2",
+            "nullable": true
+          },
+          "applied": {
+            "dbType": "BIT",
+            "nullable": false
+          }
+        },
+        "constraints": {
+          "primaryKey": {
+            "name": "PK_DatasetEdits",
+            "columns": [
+              "edit_id"
+            ]
+          }
+        }
+      },
+      "keyFields": [
+        "edit_id"
+      ],
+      "mappings": {
+        "edit_id": "editId",
+        "dataset_id": "datasetId",
+        "schema_name": "schemaName",
+        "table_name": "tableName",
+        "primary_key": "primaryKey",
+        "owner_email": "ownerEmail",
+        "sla_hours": "slaHours",
+        "load_date_column": "loadDateColumn",
+        "pii_columns": "piiColumns",
+        "workspace_id": "workspaceId",
+        "lakehouse_id": "lakehouseId",
+        "is_active": "isActive",
+        "modified_by": "modifiedBy",
+        "modified_at": "modifiedAt"
+      }
+    },
+    "RemediationEdit": {
+      "source": "dbo.remediation_edit",
+      "permissions": [
+        {
+          "role": "authenticated",
+          "actions": [
+            "create",
+            "read"
+          ]
+        }
+      ],
+      "x-schema": {
+        "fields": {
+          "edit_id": {
+            "dbType": "INT",
+            "nullable": false
+          },
+          "dataset_id": {
+            "dbType": "NVARCHAR(100)",
+            "nullable": false
+          },
+          "rule_id": {
+            "dbType": "NVARCHAR(40)",
+            "nullable": false
+          },
+          "record_key": {
+            "dbType": "NVARCHAR(200)",
+            "nullable": false
+          },
+          "status": {
+            "dbType": "NVARCHAR(20)",
+            "nullable": false
+          },
+          "modified_by": {
+            "dbType": "NVARCHAR(200)",
+            "nullable": true
+          },
+          "modified_at": {
+            "dbType": "DATETIME2",
+            "nullable": true
+          },
+          "applied": {
+            "dbType": "BIT",
+            "nullable": false
+          }
+        },
+        "constraints": {
+          "primaryKey": {
+            "name": "PK_RemediationEdits",
+            "columns": [
+              "edit_id"
+            ]
+          }
+        }
+      },
+      "keyFields": [
+        "edit_id"
+      ],
+      "mappings": {
+        "edit_id": "editId",
+        "dataset_id": "datasetId",
+        "rule_id": "ruleId",
+        "record_key": "recordKey",
+        "modified_by": "modifiedBy",
+        "modified_at": "modifiedAt"
+      }
+    },
+    "RuleEdit": {
+      "source": "dbo.rule_edit",
+      "permissions": [
+        {
+          "role": "authenticated",
+          "actions": [
+            "create",
+            "read"
+          ]
+        }
+      ],
+      "x-schema": {
+        "fields": {
+          "edit_id": {
+            "dbType": "INT",
+            "nullable": false
+          },
+          "rule_id": {
+            "dbType": "NVARCHAR(40)",
+            "nullable": false
+          },
+          "dataset_id": {
+            "dbType": "NVARCHAR(100)",
+            "nullable": false
+          },
+          "column_name": {
+            "dbType": "NVARCHAR(200)",
+            "nullable": true
+          },
+          "dimension": {
+            "dbType": "NVARCHAR(40)",
+            "nullable": true
+          },
+          "check_type": {
+            "dbType": "NVARCHAR(60)",
+            "nullable": false
+          },
+          "params_json": {
+            "dbType": "NVARCHAR(MAX)",
+            "nullable": true
+          },
+          "threshold_pct": {
+            "dbType": "DECIMAL(5,2)",
+            "nullable": false
+          },
+          "severity": {
+            "dbType": "NVARCHAR(20)",
+            "nullable": false
+          },
+          "weight": {
+            "dbType": "INT",
+            "nullable": true
+          },
+          "is_active": {
+            "dbType": "BIT",
+            "nullable": false
+          },
+          "description": {
+            "dbType": "NVARCHAR(400)",
+            "nullable": true
+          },
+          "modified_by": {
+            "dbType": "NVARCHAR(200)",
+            "nullable": true
+          },
+          "modified_at": {
+            "dbType": "DATETIME2",
+            "nullable": true
+          },
+          "applied": {
+            "dbType": "BIT",
+            "nullable": false
+          }
+        },
+        "constraints": {
+          "primaryKey": {
+            "name": "PK_RuleEdits",
+            "columns": [
+              "edit_id"
+            ]
+          }
+        }
+      },
+      "keyFields": [
+        "edit_id"
+      ],
+      "mappings": {
+        "edit_id": "editId",
+        "rule_id": "ruleId",
+        "dataset_id": "datasetId",
+        "column_name": "columnName",
+        "check_type": "checkType",
+        "params_json": "paramsJson",
+        "threshold_pct": "thresholdPct",
+        "is_active": "isActive",
+        "modified_by": "modifiedBy",
+        "modified_at": "modifiedAt"
+      }
+    }
+  }
+}

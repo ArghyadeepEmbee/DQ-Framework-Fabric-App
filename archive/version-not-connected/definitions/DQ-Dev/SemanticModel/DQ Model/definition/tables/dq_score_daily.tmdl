@@ -1,0 +1,87 @@
+table dq_score_daily
+
+	measure 'Overall DQ Score' = AVERAGEX ( VALUES ( dq_score_daily[dataset_id] ), VAR d = CALCULATE ( MAX ( dq_score_daily[run_date] ) ) RETURN CALCULATE ( AVERAGE ( dq_score_daily[dq_score] ), dq_score_daily[run_date] = d ) )
+		formatString: 0.00
+
+	measure 'Datasets Failed' = SUMX ( VALUES ( dq_score_daily[dataset_id] ), VAR d = CALCULATE ( MAX ( dq_score_daily[run_date] ) ) RETURN IF ( CALCULATE ( COUNTROWS ( dq_score_daily ), dq_score_daily[run_date] = d, dq_score_daily[status] = "Failed" ) > 0, 1, 0 ) ) + 0
+		formatString: 0
+
+	measure 'Avg DQ Score (all days)' = AVERAGE ( dq_score_daily[dq_score] )
+		formatString: 0.00
+
+	measure 'Latest Run Date' = MAX ( dq_score_daily[run_date] )
+		formatString: d mmm yyyy
+
+	column run_date
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: run_date
+
+	column run_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: run_id
+
+	column dataset_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: dataset_id
+
+	column layer
+		dataType: string
+		summarizeBy: none
+		sourceColumn: layer
+
+	column domain
+		dataType: string
+		summarizeBy: none
+		sourceColumn: domain
+
+	column owner_email
+		dataType: string
+		summarizeBy: none
+		sourceColumn: owner_email
+
+	column status
+		dataType: string
+		summarizeBy: none
+		sourceColumn: status
+
+	column dq_score
+		dataType: double
+		summarizeBy: none
+		sourceColumn: dq_score
+
+	column rating
+		dataType: string
+		summarizeBy: none
+		sourceColumn: rating
+
+	column rules_total
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: rules_total
+
+	column rules_failed
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: rules_failed
+
+	column critical_failed_rules
+		dataType: string
+		summarizeBy: none
+		sourceColumn: critical_failed_rules
+
+	column has_critical_failure
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: has_critical_failure
+
+	partition dq_score_daily = entity
+		mode: directLake
+		source
+			entityName: dq_score_daily
+			schemaName: dbo
+			expressionSource: DatabaseQuery
+

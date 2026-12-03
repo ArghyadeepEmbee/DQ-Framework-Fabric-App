@@ -1,0 +1,77 @@
+table dq_run
+
+	column run_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: run_id
+
+	column pipeline_run_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: pipeline_run_id
+
+	column dataset_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: dataset_id
+
+	column load_filter
+		dataType: string
+		summarizeBy: none
+		sourceColumn: load_filter
+
+	column run_date
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: run_date
+
+	column start_ts
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn:ss
+		summarizeBy: none
+		sourceColumn: start_ts
+
+	column end_ts
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn:ss
+		summarizeBy: none
+		sourceColumn: end_ts
+
+	column status
+		dataType: string
+		summarizeBy: none
+		sourceColumn: status
+
+	column dq_score
+		dataType: double
+		summarizeBy: none
+		sourceColumn: dq_score
+
+	column rating
+		dataType: string
+		summarizeBy: none
+		sourceColumn: rating
+
+	column rules_total
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: rules_total
+
+	column rules_failed
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: rules_failed
+
+	column critical_failed_rules
+		dataType: string
+		summarizeBy: none
+		sourceColumn: critical_failed_rules
+
+	partition dq_run = entity
+		mode: directLake
+		source
+			entityName: dq_run
+			schemaName: dbo
+			expressionSource: DatabaseQuery
+

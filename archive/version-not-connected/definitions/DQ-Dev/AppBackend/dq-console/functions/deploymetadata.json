@@ -1,0 +1,286 @@
+{
+  "runtime": "TypeScript",
+  "functionsMetadata": [
+    {
+      "name": "runItem",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "runItem"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ instanceId: string; jobType: string }>",
+        "fabricFunctionParameters": [
+          {
+            "name": "target",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "parameters",
+            "dataType": "Record<string, string>",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'runItem',\r\n  async (target: string, parameters: Record<string, string>, ctx: Ctx): Promise<{ instanceId: string; jobType: string }> => {\r\n    const t = await resolveTarget(ctx, target);\r\n    const given = parameters ?? {};\r\n    for (const k of Object.keys(given)) {\r\n      if (!t.params.includes(k)) throw new Error(`Parameter '${k}' is not allowed for ${target}`);\r\n    }\r\n    const params =\r\n      t.jobType === 'Pipeline'\r\n        ? given\r\n        : Object.fromEntries(Object.entries(given).map(([k, v]) => [k, { value: String(v), type: 'string' }]));\r\n    const res = await fabric(ctx, `/workspaces/${WORKSPACE_ID}/items/${t.id}/jobs/instances?jobType=${t.jobType}`, {\r\n      method: 'POST',\r\n      body: JSON.stringify({ executionData: { parameters: params } }),\r\n    });\r\n    if (res.status !== 202) throw new Error(`Fabric refused to start ${target}: HTTP ${res.status} ${await res.text()}`);\r\n    const loc = res.headers.get('Location') ?? '';\r\n    const instanceId = loc.split('/').filter(Boolean).pop() ?? '';\r\n    if (!instanceId) throw new Error('Fabric did not return a job instance id');\r\n    return { instanceId, jobType: t.jobType };\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "getJob",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "getJob"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ status: string; startTimeUtc: string; endTimeUtc: string; failureMessage: string }>",
+        "fabricFunctionParameters": [
+          {
+            "name": "target",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "instanceId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'getJob',\r\n  async (\r\n    target: string,\r\n    instanceId: string,\r\n    ctx: Ctx,\r\n  ): Promise<{ status: string; startTimeUtc: string; endTimeUtc: string; failureMessage: string }> => {\r\n    const t = await resolveTarget(ctx, target);\r\n    if (!/^[0-9a-fA-F-]{36}$/.test(instanceId)) throw new Error('instanceId must be a GUID');\r\n    const res = await fabric(ctx, `/workspaces/${WORKSPACE_ID}/items/${t.id}/jobs/instances/${instanceId}`);\r\n    if (!res.ok) throw new Error(`Could not read job: HTTP ${res.status}`);\r\n    const j = (await res.json()) as { status: string; startTimeUtc?: string; endTimeUtc?: string; failureReason?: { message?: string } };\r\n    return {\r\n      status: j.status,\r\n      startTimeUtc: j.startTimeUtc ?? '',\r\n      endTimeUtc: j.endTimeUtc ?? '',\r\n      failureMessage: j.failureReason?.message ?? '',\r\n    };\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "listWorkspaces",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "listWorkspaces"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ id: string; name: string }[]>",
+        "fabricFunctionParameters": [
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'listWorkspaces',\r\n  async (ctx: Ctx): Promise<{ id: string; name: string }[]> => {\r\n    const out: { id: string; name: string }[] = [];\r\n    for (const w of BROWSABLE) {\r\n      const res = await fabric(ctx, `/workspaces/${w.id}`);\r\n      if (res.ok) out.push({ id: w.id, name: ((await res.json()) as { displayName?: string }).displayName ?? w.name });\r\n    }\r\n    return out;\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "listLakehouses",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "listLakehouses"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ id: string; name: string }[]>",
+        "fabricFunctionParameters": [
+          {
+            "name": "workspaceId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'listLakehouses',\r\n  async (workspaceId: string, ctx: Ctx): Promise<{ id: string; name: string }[]> => {\r\n    assertBrowsable(workspaceId);\r\n    const res = await fabric(ctx, `/workspaces/${workspaceId}/lakehouses`);\r\n    if (!res.ok) throw new Error(`Could not list lakehouses: HTTP ${res.status}`);\r\n    const v = ((await res.json()) as { value: { id: string; displayName: string }[] }).value;\r\n    return v.map((l) => ({ id: l.id, name: l.displayName })).sort((a, b) => a.name.localeCompare(b.name));\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "listLakehouseTables",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "listLakehouseTables"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ schema: string; table: string }[]>",
+        "fabricFunctionParameters": [
+          {
+            "name": "workspaceId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "lakehouseId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'listLakehouseTables',\r\n  async (workspaceId: string, lakehouseId: string, ctx: Ctx): Promise<{ schema: string; table: string }[]> => {\r\n    assertBrowsable(workspaceId);\r\n    if (!/^[0-9a-fA-F-]{36}$/.test(lakehouseId)) throw new Error('lakehouseId must be a GUID');\r\n    const api = await fabric(ctx, `/workspaces/${workspaceId}/lakehouses/${lakehouseId}/tables`);\r\n    if (api.ok) {\r\n      const v = ((await api.json()) as { data?: { name: string; schema?: string }[] }).data ?? [];\r\n      return v.map((t) => ({ schema: t.schema || 'dbo', table: t.name }));\r\n    }\r\n    // fallback: OneLake directory listing (schema-enabled lakehouses)\r\n    const list = async (directory: string): Promise<string[]> => {\r\n      const url = `${ONELAKE}/${workspaceId}?resource=filesystem&recursive=false&directory=${encodeURIComponent(directory)}`;\r\n      const r = await fetch(url, { headers: { Authorization: `Bearer ${ctx.Tokens.Storage}` } });\r\n      if (!r.ok) throw new Error(`OneLake listing failed for ${directory}: HTTP ${r.status}`);\r\n      const body = (await r.json()) as { paths?: { name: string; isDirectory?: string }[] };\r\n      return (body.paths ?? []).filter((p) => p.isDirectory === 'true').map((p) => p.name.split('/').pop() ?? '');\r\n    };\r\n    const out: { schema: string; table: string }[] = [];\r\n    for (const schema of await list(`${lakehouseId}/Tables`)) {\r\n      for (const table of await list(`${lakehouseId}/Tables/${schema}`)) out.push({ schema, table });\r\n    }\r\n    return out;\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    }
+  ],
+  "packageVersions": {
+    "@microsoft/fabric-user-data-functions": "2.0.1"
+  },
+  "workerCapabilities": [
+    "secrets-endpoint"
+  ]
+}

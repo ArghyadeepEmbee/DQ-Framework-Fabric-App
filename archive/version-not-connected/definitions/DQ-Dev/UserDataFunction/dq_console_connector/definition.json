@@ -1,0 +1,86 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/userDataFunction/definition/1.1.0/schema.json",
+  "runtime": "PYTHON",
+  "connectedDataSources": [],
+  "functions": [
+    {
+      "name": "rayfin_azuread_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    },
+    {
+      "name": "rayfin_data_agent_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    },
+    {
+      "name": "rayfin_eventhouse_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    },
+    {
+      "name": "rayfin_excelonlinebusiness_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    },
+    {
+      "name": "rayfin_fabriciq_mcp_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    },
+    {
+      "name": "rayfin_microsoftforms_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    },
+    {
+      "name": "rayfin_office365_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    },
+    {
+      "name": "rayfin_office365groups_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    },
+    {
+      "name": "rayfin_office365users_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    },
+    {
+      "name": "rayfin_onedriveforbusiness_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    },
+    {
+      "name": "rayfin_planner_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    },
+    {
+      "name": "rayfin_semantic_model_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    },
+    {
+      "name": "rayfin_sharepointonline_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    },
+    {
+      "name": "rayfin_teams_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    },
+    {
+      "name": "rayfin_telemetry_v1",
+      "description": "",
+      "isPublicEndpointEnabled": true
+    }
+  ],
+  "libraries": {
+    "public": [],
+    "private": []
+  }
+}

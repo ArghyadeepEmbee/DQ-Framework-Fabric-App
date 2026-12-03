@@ -1,0 +1,40 @@
+table dq_config_log
+
+	column log_ts
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn:ss
+		summarizeBy: none
+		sourceColumn: log_ts
+
+	column source
+		dataType: string
+		summarizeBy: none
+		sourceColumn: source
+
+	column edit_id
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: edit_id
+
+	column item_key
+		dataType: string
+		summarizeBy: none
+		sourceColumn: item_key
+
+	column outcome
+		dataType: string
+		summarizeBy: none
+		sourceColumn: outcome
+
+	column message
+		dataType: string
+		summarizeBy: none
+		sourceColumn: message
+
+	partition dq_config_log = entity
+		mode: directLake
+		source
+			entityName: dq_config_log
+			schemaName: dbo
+			expressionSource: DatabaseQuery
+

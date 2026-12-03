@@ -1,0 +1,107 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/graphqlApi/definition/1.0.0/schema.json",
+  "datasources": [
+    {
+      "objects": [
+        {
+          "actions": {
+            "Query": "Enabled",
+            "Query_by_pk": "Enabled",
+            "Create": "Enabled",
+            "Update": "Enabled",
+            "Delete": "Enabled"
+          },
+          "fieldMappings": {
+            "applied": "applied",
+            "dataset_id": "datasetId",
+            "domain": "domain",
+            "edit_id": "editId",
+            "is_active": "isActive",
+            "lakehouse": "lakehouse",
+            "lakehouse_id": "lakehouseId",
+            "layer": "layer",
+            "load_date_column": "loadDateColumn",
+            "modified_at": "modifiedAt",
+            "modified_by": "modifiedBy",
+            "owner_email": "ownerEmail",
+            "pii_columns": "piiColumns",
+            "primary_key": "primaryKey",
+            "schema_name": "schemaName",
+            "sla_hours": "slaHours",
+            "table_name": "tableName",
+            "workspace_id": "workspaceId"
+          },
+          "graphqlType": "DatasetEdit",
+          "isUserDefinedKeyField": true,
+          "keyFields": [
+            "edit_id"
+          ],
+          "sourceObject": "[dbo].[dataset_edit]",
+          "sourceObjectType": "Table"
+        },
+        {
+          "actions": {
+            "Query": "Enabled",
+            "Query_by_pk": "Enabled",
+            "Create": "Enabled",
+            "Update": "Enabled",
+            "Delete": "Enabled"
+          },
+          "fieldMappings": {
+            "applied": "applied",
+            "dataset_id": "datasetId",
+            "edit_id": "editId",
+            "modified_at": "modifiedAt",
+            "modified_by": "modifiedBy",
+            "record_key": "recordKey",
+            "rule_id": "ruleId",
+            "status": "status"
+          },
+          "graphqlType": "RemediationEdit",
+          "isUserDefinedKeyField": true,
+          "keyFields": [
+            "edit_id"
+          ],
+          "sourceObject": "[dbo].[remediation_edit]",
+          "sourceObjectType": "Table"
+        },
+        {
+          "actions": {
+            "Query": "Enabled",
+            "Query_by_pk": "Enabled",
+            "Create": "Enabled",
+            "Update": "Enabled",
+            "Delete": "Enabled"
+          },
+          "fieldMappings": {
+            "applied": "applied",
+            "check_type": "checkType",
+            "column_name": "columnName",
+            "dataset_id": "datasetId",
+            "description": "description",
+            "dimension": "dimension",
+            "edit_id": "editId",
+            "is_active": "isActive",
+            "modified_at": "modifiedAt",
+            "modified_by": "modifiedBy",
+            "params_json": "paramsJson",
+            "rule_id": "ruleId",
+            "severity": "severity",
+            "threshold_pct": "thresholdPct",
+            "weight": "weight"
+          },
+          "graphqlType": "RuleEdit",
+          "isUserDefinedKeyField": true,
+          "keyFields": [
+            "edit_id"
+          ],
+          "sourceObject": "[dbo].[rule_edit]",
+          "sourceObjectType": "Table"
+        }
+      ],
+      "sourceItemId": "bac33bd4-4efc-4f56-9a72-af81e15fe4c8",
+      "sourceType": "SqlDbNative",
+      "sourceWorkspaceId": "6d46ec7d-3f23-41a9-aca2-78efe8b12cc9"
+    }
+  ]
+}

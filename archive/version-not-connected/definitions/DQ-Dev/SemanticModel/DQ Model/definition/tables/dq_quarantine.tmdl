@@ -1,0 +1,62 @@
+table dq_quarantine
+
+	measure 'Quarantined Rows' = COUNTROWS ( dq_quarantine )
+		formatString: #,0
+
+	measure 'Open Quarantine' = SUMX ( VALUES ( dq_score_daily[dataset_id] ), VAR d = CALCULATE ( MAX ( dq_score_daily[run_date] ) ) VAR rid = CALCULATE ( MAX ( dq_score_daily[run_id] ), dq_score_daily[run_date] = d ) RETURN CALCULATE ( COUNTROWS ( dq_quarantine ), dq_quarantine[run_id] = rid, NOT ( dq_quarantine[remediation_status] IN { "Fixed", "Accepted" } ) ) + 0 )
+		formatString: #,0
+
+	column run_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: run_id
+
+	column rule_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: rule_id
+
+	column dataset_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: dataset_id
+
+	column record_key
+		dataType: string
+		summarizeBy: none
+		sourceColumn: record_key
+
+	column record_json
+		dataType: string
+		summarizeBy: none
+		sourceColumn: record_json
+
+	column failure_reason
+		dataType: string
+		summarizeBy: none
+		sourceColumn: failure_reason
+
+	column remediation_status
+		dataType: string
+		summarizeBy: none
+		sourceColumn: remediation_status
+
+	column quarantined_at
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn:ss
+		summarizeBy: none
+		sourceColumn: quarantined_at
+
+	column run_date
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: run_date
+
+	partition dq_quarantine = entity
+		mode: directLake
+		source
+			entityName: dq_quarantine
+			schemaName: dbo
+			expressionSource: DatabaseQuery
+
