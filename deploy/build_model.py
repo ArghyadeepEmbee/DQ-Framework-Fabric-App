@@ -31,15 +31,21 @@ TABLES = {
                           "default_threshold string, default_severity string",
 }
 
+# The headline measures use the SAME definition as the DQ console: the latest run of each dataset (not the latest day),
+# and quarantine counts only rows of those runs that are not Fixed or Accepted. They iterate the datasets in the current filter
+# context, so a card, a table by dataset and a slicer all agree. Measure names are unchanged so the report keeps working.
+_LATEST = ("VAR d = CALCULATE ( MAX ( dq_score_daily[run_date] ) ) "
+           "VAR rid = CALCULATE ( MAX ( dq_score_daily[run_id] ), dq_score_daily[run_date] = d ) ")
+def _per_dataset(body): return f"SUMX ( VALUES ( dq_score_daily[dataset_id] ), {_LATEST}RETURN {body} + 0 )"
 MEASURES = {
     "dq_score_daily": [
-        # Both measures look at the latest run_date in the current filter context, so a card / alert tile shows
-        # "today" rather than an all-history average, while charts by date or by table still show each point's own value.
         ("Overall DQ Score",
-         "VAR d = MAX ( dq_score_daily[run_date] ) RETURN CALCULATE ( AVERAGE ( dq_score_daily[dq_score] ), dq_score_daily[run_date] = d )",
+         "AVERAGEX ( VALUES ( dq_score_daily[dataset_id] ), VAR d = CALCULATE ( MAX ( dq_score_daily[run_date] ) ) "
+         "RETURN CALCULATE ( AVERAGE ( dq_score_daily[dq_score] ), dq_score_daily[run_date] = d ) )",
          "0.00"),
         ("Datasets Failed",
-         'VAR d = MAX ( dq_score_daily[run_date] ) RETURN CALCULATE ( DISTINCTCOUNT ( dq_score_daily[dataset_id] ), dq_score_daily[status] = "Failed", dq_score_daily[run_date] = d ) + 0',
+         'SUMX ( VALUES ( dq_score_daily[dataset_id] ), VAR d = CALCULATE ( MAX ( dq_score_daily[run_date] ) ) '
+         'RETURN IF ( CALCULATE ( COUNTROWS ( dq_score_daily ), dq_score_daily[run_date] = d, dq_score_daily[status] = "Failed" ) > 0, 1, 0 ) ) + 0',
          "0"),
         ("Avg DQ Score (all days)", "AVERAGE ( dq_score_daily[dq_score] )", "0.00"),
         ("Latest Run Date", "MAX ( dq_score_daily[run_date] )", "d mmm yyyy"),
@@ -48,14 +54,19 @@ MEASURES = {
         ("Dimension Score", "AVERAGE ( dq_dimension_daily[dimension_score] )", "0.00"),
     ],
     "dq_result": [
-        ("Failing Critical", 'CALCULATE ( COUNTROWS ( dq_result ), dq_result[severity] = "Critical", dq_result[status] IN { "Fail", "Error" } )', "0"),
+        ("Failing Critical",
+         _per_dataset('CALCULATE ( COUNTROWS ( dq_result ), dq_result[run_id] = rid, dq_result[severity] = "Critical", dq_result[status] IN { "Fail", "Error" } )'),
+         "0"),
         ("Rule Pass Rate",
-         'VAR d = MAX ( dq_result[run_date] ) RETURN DIVIDE ( CALCULATE ( COUNTROWS ( dq_result ), dq_result[status] = "Pass", dq_result[run_date] = d ), CALCULATE ( COUNTROWS ( dq_result ), dq_result[run_date] = d ) )',
+         "DIVIDE ( " + _per_dataset('CALCULATE ( COUNTROWS ( dq_result ), dq_result[run_id] = rid, dq_result[status] = "Pass" )') + ", "
+         + _per_dataset("CALCULATE ( COUNTROWS ( dq_result ), dq_result[run_id] = rid )") + " )",
          "0.0%"),
     ],
     "dq_quarantine": [
         ("Quarantined Rows", "COUNTROWS ( dq_quarantine )", "#,0"),
-        ("Open Quarantine", 'CALCULATE ( COUNTROWS ( dq_quarantine ), dq_quarantine[remediation_status] = "New" )', "#,0"),
+        ("Open Quarantine",
+         _per_dataset('CALCULATE ( COUNTROWS ( dq_quarantine ), dq_quarantine[run_id] = rid, NOT ( dq_quarantine[remediation_status] IN { "Fixed", "Accepted" } ) )'),
+         "#,0"),
     ],
 }
 

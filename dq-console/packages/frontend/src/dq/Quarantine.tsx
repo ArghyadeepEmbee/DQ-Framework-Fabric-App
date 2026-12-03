@@ -3,6 +3,7 @@ import { HOME_WORKSPACE_ID, loadQuarantine, runAndWait, saveRemediation, type Qu
 import { useDq } from './store';
 import { Badge, ErrorCard, Loading } from './ui';
 import { applyEditsNow, autoSync } from './Rules';
+import { makeMatcher } from './quarantineFilter';
 
 export function QuarantineView() {
   const d = useDq();
@@ -56,14 +57,10 @@ export function QuarantineView() {
   const all = rows ?? [];
   const sevOfRule = (ruleId: string) => d.rules.find((r) => r.rule_id === ruleId)?.severity ?? '';
   const sev = (q: QuarantineRow) => sevOfRule(q.rule_id);
-  const wsOf = (x: { workspace_id: string }) => x.workspace_id || HOME_WORKSPACE_ID;
-  // cascading scope: workspace -> lakehouse -> dataset
+  // cascading scope: workspace -> lakehouse -> dataset. One matcher drives the list, the count and the "shown" figure.
+  const { inScope, matches, wsOf } = makeMatcher(d.datasets, { ws, lh, ds, severity }, HOME_WORKSPACE_ID, sevOfRule);
   const wsOptions = [...new Set(d.datasets.map(wsOf))];
   const lhOptions = [...new Set(d.datasets.filter((x) => ws === 'ALL' || wsOf(x) === ws).map((x) => x.lakehouse))].sort();
-  const inScope = d.datasets.filter((x) => (ws === 'ALL' || wsOf(x) === ws) && (lh === 'ALL' || x.lakehouse === lh));
-  const scopeIds = new Set(inScope.map((x) => x.dataset_id));
-  const matches = (datasetId: string, ruleId: string) =>
-    scopeIds.has(datasetId) && (ds === 'ALL' || datasetId === ds) && (severity === 'ALL' || sevOfRule(ruleId) === severity);
   const list = all.filter((q) => matches(q.dataset_id, q.rule_id) && (rule === 'ALL' || q.rule_id === rule));
   const rulesWithQ = [...new Set(all.filter((q) => matches(q.dataset_id, q.rule_id)).map((q) => q.rule_id))].sort();
   const total = d.qcounts.filter((x) => matches(x.dataset_id, x.rule_id)).reduce((a, b) => a + b.n, 0);
@@ -104,7 +101,7 @@ export function QuarantineView() {
         <span className="muted">Rule</span>
         <select value={rule} onChange={(e) => setRule(e.target.value)}><option value="ALL">All rules</option>{rulesWithQ.map((k) => <option key={k}>{k}</option>)}</select>
         <span style={{ flex: 1 }} />
-        <span className="muted">{total.toLocaleString()} records in quarantine · showing up to 200 · {fixed} marked fixed</span>
+        <span className="muted">{total.toLocaleString()} records in quarantine · {list.length.toLocaleString()} shown below · {fixed} marked fixed</span>
         <button className="btn sm" onClick={() => void applyEditsNow(d.toast, d.reload)}>Apply edits now</button>
       </div>
       {msg && <div className="banner" role="status">{msg}</div>}

@@ -83,6 +83,8 @@ def slicer(name, field, x, y, w, h, title, dropdown=False):
     if dropdown:
         objs["data"] = [{"properties": {"mode": lit("Dropdown")}}]
     v = visual(name, "slicer", x, y, w, h, {"Values": [field]}, title, objs)
+    # a dropdown opens over the visuals below it; with equal z the later-listed card sat on top and swallowed the clicks
+    v["position"]["z"] = 100
     # hide the "(Blank)" member Direct Lake adds to dimension columns
     v["filterConfig"] = {"filters": [{
         "name": f"notblank_{name}", "field": clean(field), "type": "Advanced",
@@ -120,7 +122,7 @@ exec_bar["dataPoint"] = [{"properties": {"fill": {"solid": {"color": lit("#118DF
 PAGES = [
     ("executive", "Executive", [
         header("hdr", "Data quality: executive overview",
-               "Cards show the latest run date. Charts show each table and day. Score: 100 = all rules passed; below 90 needs attention."),
+               "Cards use each table's latest run, the same as the DQ console. Charts show each table and day. Score: 100 = all rules passed; below 90 needs attention."),
         slicer("slicer_layer", LAYER, 1040, 12, 220, 64, "Layer", dropdown=True),
         card("card_date", msr("dq_score_daily", "Latest Run Date"), 20, 84),
         card("card_score", msr("dq_score_daily", "Overall DQ Score"), 266, 84),
