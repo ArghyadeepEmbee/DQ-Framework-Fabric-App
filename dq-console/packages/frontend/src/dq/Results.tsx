@@ -97,7 +97,7 @@ export function ResultsView({ dsId, setDsId, selRule, setSelRule, onOpenQuaranti
             <span>Rules run</span><b>{ev.length}</b><span>Passed</span><b style={{ color: 'var(--good)' }}>{ev.length - crit - warn}</b>
             <span>Critical failed</span><b style={{ color: 'var(--bad)' }}>{crit}</b><span>Warning / Info failed</span><b style={{ color: 'var(--warn)' }}>{warn}</b>
             <span>Failing rows</span><b>{failingRows.toLocaleString()}</b><span>Owner</span><b>{ds.owner_email || '—'}</b>
-            <span>Gate decision</span><b>{crit ? 'Stop – do not move on' : 'Safe to move on'}</b><span>Engine</span><b className="mono">nb_dq_engine</b>
+            <span>Gate decision</span><b>{!day ? 'Not run yet' : crit ? 'Stop – do not move on' : 'Safe to move on'}</b><span>Engine</span><b className="mono">nb_dq_engine</b>
           </div>
           <div className="sub" style={{ marginTop: 10 }}>Pass-% bars are zoomed to 98–100% so small failure rates are visible; the black tick is the rule&apos;s threshold.</div>
         </div>

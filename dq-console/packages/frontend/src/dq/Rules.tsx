@@ -88,7 +88,7 @@ export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFi
                 <tr key={r.rule_id}>
                   <td><button className={`switch ${eff(r) ? 'on' : ''}`} disabled={busy === r.rule_id} onClick={() => void toggle(r)} aria-label={`Toggle ${r.rule_id}`} />
                     {r.rule_id in pend && <div className="muted" style={{ fontSize: 11 }}>pending sync</div>}</td>
-                  <td><b>{r.rule_id}</b><div className="muted" style={{ fontSize: 12 }}>{r.description}</div></td><td>{r.dataset_id}</td><td className="mono">{r.column_name || '—'}</td>
+                  <td><b>{r.rule_id}</b><div className="muted" style={{ fontSize: 12 }}>{r.description} · v{r.version}</div></td><td>{r.dataset_id}</td><td className="mono">{r.column_name || '—'}</td>
                   <td>{r.dimension}</td><td>{CHECKS[r.check_type]?.label ?? r.check_type}</td>
                   <td className="mono" style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.params_json}>{paramText(r.params_json)}</td>
                   <td>{TABLE_TYPES.includes(r.check_type) ? 'pass/fail' : `${r.threshold_pct}%`}</td><td><Badge cls={r.severity}>{r.severity}</Badge></td>

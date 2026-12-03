@@ -60,7 +60,7 @@ export function DatasetsView({ onOpenResults }: { onOpenResults: (id: string) =>
           <tbody>
             {d.datasets.map((x) => { const e = d.evalDs(x.dataset_id); return (
               <tr key={x.dataset_id} style={x.is_active ? undefined : { opacity: 0.55 }}>
-                <td><b>{x.table_name}</b>{!x.is_active && <> <Badge cls="neutral">Retired</Badge></>}</td><td>{d.workspaceName(x.workspace_id)}</td><td>{x.lakehouse}</td><td>{x.layer}</td><td className="mono">{x.primary_key}</td>
+                <td><b>{x.dataset_id}</b>{!x.is_active && <> <Badge cls="neutral">Retired</Badge></>}</td><td>{d.workspaceName(x.workspace_id)}</td><td>{x.lakehouse}</td><td>{x.layer}</td><td className="mono">{x.primary_key}</td>
                 <td className="muted">{x.owner_email}</td><td>{x.sla_hours} h</td><td>{d.rules.filter((r) => r.dataset_id === x.dataset_id && r.is_active).length}</td>
                 <td><b style={{ color: scoreColor(e.score) }}>{fmt(e.score, 2)}</b></td><td><StatusBadge s={e.status} /></td><td className="muted">{ago(e.latest?.run_date)}</td>
                 <td style={{ whiteSpace: 'nowrap' }}><button className="btn sm" onClick={() => profile(x)}>Profile</button> <button className="btn sm" onClick={() => onOpenResults(x.dataset_id)}>Results</button></td>
