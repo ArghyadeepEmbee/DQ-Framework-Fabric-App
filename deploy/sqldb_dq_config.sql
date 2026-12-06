@@ -19,8 +19,12 @@ CREATE TABLE dbo.dataset_edit (
   primary_key NVARCHAR(200), owner_email NVARCHAR(200), sla_hours INT,
   load_date_column NVARCHAR(100), pii_columns NVARCHAR(400), is_active BIT NOT NULL DEFAULT 1,
   workspace_id NVARCHAR(100), lakehouse_id NVARCHAR(100),
+  action NVARCHAR(20) NOT NULL DEFAULT 'upsert', delete_history BIT NOT NULL DEFAULT 0,
   modified_by NVARCHAR(200), modified_at DATETIME2 DEFAULT SYSUTCDATETIME(),
   applied BIT NOT NULL DEFAULT 0);
+GO
+IF COL_LENGTH('dbo.dataset_edit', 'action') IS NULL ALTER TABLE dbo.dataset_edit ADD action NVARCHAR(20) NOT NULL CONSTRAINT DF_dataset_edit_action DEFAULT 'upsert';
+IF COL_LENGTH('dbo.dataset_edit', 'delete_history') IS NULL ALTER TABLE dbo.dataset_edit ADD delete_history BIT NOT NULL CONSTRAINT DF_dataset_edit_delete_history DEFAULT 0;
 GO
 IF OBJECT_ID('dbo.remediation_edit') IS NULL
 CREATE TABLE dbo.remediation_edit (

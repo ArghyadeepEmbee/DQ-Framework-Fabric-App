@@ -4,8 +4,8 @@ from pyspark.sql import functions as F
 from delta.tables import DeltaTable
 
 # Config database written by the DQ app (sqldb_dq_config). Pending rows have applied = 0.
-SERVER = "__SQL_SERVER__"
-DB = "__SQL_DB__"
+SERVER = "ckmyu4mnjwou3l42vpr5zjbmwi-pxwem3jdh6uudlfcpdx6rmjmze.database.fabric.microsoft.com"
+DB = "sqldb_dq_config-bac33bd4-4efc-4f56-9a72-af81e15fe4c8"
 URL = f"jdbc:sqlserver://{SERVER}:1433;databaseName={DB};encrypt=true;trustServerCertificate=false"
 tok = notebookutils.credentials.getToken("https://database.windows.net/")
 
@@ -79,9 +79,35 @@ def last_valid(valid, source, keyname):
         if newest[e[keyname]] is not e: note(source, e, e[keyname], "Superseded", "a newer edit for the same item exists")
     return list(newest.values())
 
+def delete_dataset(dataset_id, delete_history):
+    """Remove registry/rules and, when requested, all dependent history for one dataset."""
+    for table in ("dq_rule", "dq_dataset"):
+        try: DeltaTable.forName(spark, table).delete(F.col("dataset_id") == dataset_id)
+        except Exception: pass
+    if delete_history:
+        for table in ("dq_run", "dq_result", "dq_quarantine", "dq_profile", "dq_score_daily", "dq_dimension_daily", "dq_rule_coverage"):
+            try: DeltaTable.forName(spark, table).delete(F.col("dataset_id") == dataset_id)
+            except Exception: pass
+
 # ------------------------------------------------------------------ datasets
 valid = []
 for e in read_pending("dataset_edit"):
+    action = (e.get("action") or "").strip().lower()
+    if not action and (e.get("domain") or "").startswith("__dq_action__:"):
+        _, action, flag = (e.get("domain") or "").split(":", 2)
+        e["delete_history"] = flag == "1"
+    action = action or "upsert"
+    if action in ("retire", "delete"):
+        did = (e.get("dataset_id") or "").strip()
+        if not did: note("dataset_edit", e, "?", "Refused", "dataset_id is required"); continue
+        if action == "retire":
+            e["domain"] = None
+            valid.append(e)
+            e["is_active"] = False
+            continue
+        delete_dataset(did, bool(e.get("delete_history")))
+        note("dataset_edit", e, did, "Applied", "dataset and rules deleted" + (" with history" if e.get("delete_history") else "; history retained"))
+        continue
     errs = []
     for f in ("dataset_id", "table_name"):
         if not (e.get(f) or "").strip(): errs.append(f"{f} is required")
@@ -93,8 +119,19 @@ for e in read_pending("dataset_edit"):
     if wsid and lhid: ref = f"abfss://{wsid}@onelake.dfs.fabric.microsoft.com/{lhid}/Tables/{sc}/{t}"
     else: ref = (t if sc.lower() == "dbo" else f"{sc}.{t}") if lh.lower() == "lh_dq" else f"{lh}.{sc}.{t}"
     if t:
-        try: (spark.read.format("delta").load(ref) if wsid and lhid else spark.table(ref)).limit(0).count()
-        except Exception: errs.append(f"table '{t}' not found in lakehouse {lh}" + (f" (workspace {wsid})" if wsid else ""))
+        try:
+            table_df = (spark.read.format("delta").load(ref) if wsid and lhid else spark.table(ref)).limit(0)
+            table_df.count()
+            columns = set(table_df.columns)
+            pks = [x.strip() for x in (e.get("primary_key") or "").split(",") if x.strip()]
+            pii = [x.strip() for x in (e.get("pii_columns") or "").split(",") if x.strip()]
+            missing_pk = [x for x in pks if x not in columns]
+            missing_pii = [x for x in pii if x not in columns]
+            if missing_pk: errs.append(f"primary_key column(s) not found: {', '.join(missing_pk)}")
+            if missing_pii: errs.append(f"pii_columns column(s) not found: {', '.join(missing_pii)}")
+            if not pks and e.get("is_active"): errs.append("an active dataset requires at least one primary_key column")
+        except Exception:
+            errs.append(f"table '{t}' not found in lakehouse {lh}" + (f" (workspace {wsid})" if wsid else ""))
     if errs: note("dataset_edit", e, e.get("dataset_id") or "?", "Refused", "; ".join(errs))
     else: valid.append(e)
 rows = []

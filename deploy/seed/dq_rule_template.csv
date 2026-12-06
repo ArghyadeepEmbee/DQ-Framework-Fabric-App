@@ -1,0 +1,27 @@
+template_id,data_stage,check_type,applies_to,needs,default_threshold,default_severity,description,params_default
+T-BRZ-01,Bronze,row_count_min,table,,100,Critical,The load contains rows,"{""min"": 1}"
+T-BRZ-02,Bronze,schema_drift,table,expected,100,Critical,Columns and types match the onboarded schema,{}
+T-BRZ-03,Bronze,freshness,timestamp,,100,Critical,Latest load is within the freshness SLA,{}
+T-BRZ-04,Bronze,volume_change,load_date,,100,Warning,Rows per load stay within 20% of the recent average,"{""pct"": 20, ""window"": 7}"
+T-BRZ-05,Bronze,not_null,pk,,100,Critical,Key column is filled,{}
+T-BRZ-06,Bronze,duplicate_rows,table,,100,Warning,No exact duplicate rows (ingest retries),{}
+T-SLV-01,Silver,not_null,pk,,100,Critical,Key column is filled,{}
+T-SLV-02,Silver,unique,pk,,100,Critical,Key column is unique,{}
+T-SLV-03,Silver,not_null,key_column,,99,Warning,Reference key is filled,{}
+T-SLV-04,Silver,data_type,text_numeric,,100,Warning,Value can be read as a number,"{""type"": ""double""}"
+T-SLV-05,Silver,range,numeric,,99.5,Warning,Value is not negative,"{""min"": 0}"
+T-SLV-06,Silver,allowed_values,text_lowcard,values,100,Warning,Value is one of the known values,{}
+T-SLV-07,Silver,regex,text_pattern,pattern,99,Warning,Value has the expected format,{}
+T-SLV-08,Silver,not_null,pii,,99,Warning,Sensitive field is filled,{}
+T-SLV-09,Silver,cross_column,date_pair,,100,Warning,End date is not before start date,{}
+T-SLV-10,Silver,reference_match,code_column,ref,100,Warning,Code exists in the reference table,{}
+T-SLV-11,Silver,recon_count,table,source,100,Warning,Row count is close to the previous stage,"{""tolerance_pct"": 5}"
+T-SLV-12,Silver,duplicate_rows,table,,100,Warning,No exact duplicate rows,{}
+T-GLD-01,Gold,unique,pk,,100,Critical,Key column is unique,{}
+T-GLD-02,Gold,not_null,pk,,100,Critical,Key column is filled,{}
+T-GLD-03,Gold,foreign_key,key_column,ref,100,Critical,Key exists in the parent table,{}
+T-GLD-04,Gold,recon_count,table,source,100,Warning,Row count is close to the previous stage,"{""tolerance_pct"": 5}"
+T-GLD-05,Gold,recon_sum,numeric,source,100,Warning,Total matches the previous stage,"{""tolerance_pct"": 1}"
+T-GLD-06,Gold,anomaly_zscore,numeric_daily,,100,Info,Daily average is within 3 standard deviations of normal,"{""agg"": ""avg"", ""window"": 7, ""z"": 3}"
+T-GLD-07,Gold,row_count_min,table,,100,Critical,The table contains rows,"{""min"": 1}"
+T-GLD-08,Gold,freshness,timestamp,,100,Critical,Latest load is within the freshness SLA,{}

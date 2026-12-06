@@ -179,10 +179,13 @@ export async function saveRuleEdit(r: Rule, by?: string) {
     isActive: r.is_active, description: r.description || undefined, modifiedBy: by, applied: false,
   });
 }
-export async function saveDatasetEdit(d: Dataset, by?: string) {
+export async function saveDatasetEdit(d: Dataset, by?: string, action = 'upsert', deleteHistory = false) {
+  // Older deployed dqconfig schemas do not yet expose action/deleteHistory. Keep
+  // delete requests compatible by carrying the command in the existing domain field.
+  const encodedAction = action === 'upsert' ? d.domain : `__dq_action__:${action}:${deleteHistory ? '1' : '0'}`;
   await (await cfg()).DatasetEdit.create({
     datasetId: d.dataset_id, lakehouse: d.lakehouse, schemaName: d.schema_name, tableName: d.table_name, layer: d.layer || undefined,
-    domain: d.domain || undefined, primaryKey: d.primary_key || undefined, ownerEmail: d.owner_email || undefined, slaHours: d.sla_hours,
+    domain: encodedAction || undefined, primaryKey: d.primary_key || undefined, ownerEmail: d.owner_email || undefined, slaHours: d.sla_hours,
     loadDateColumn: d.load_date_column || undefined, piiColumns: d.pii_columns || undefined, isActive: d.is_active,
     workspaceId: d.workspace_id || undefined, lakehouseId: d.lakehouse_id || undefined, modifiedBy: by, applied: false,
   });

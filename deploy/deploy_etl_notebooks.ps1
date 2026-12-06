@@ -17,10 +17,12 @@ function To-Lines($text) { $l = @($text.Trim("`r", "`n") -split "`r?`n" | ForEac
 $items = (Invoke-RestMethod -Headers $h "$api/workspaces/$WorkspaceId/items").value
 $lh = ($items | Where-Object { $_.type -eq "Lakehouse" -and $_.displayName -eq "lh_dq" }).id
 foreach ($name in $Names) {
-    $src = (Get-Content -Raw "$PSScriptRoot\$name.py") -split "(?m)^# %%\s*$", 2
-    $nb = (Get-Content -Raw "$PSScriptRoot\nb_dq_maintenance.ipynb").Replace("__WS__", $WorkspaceId).Replace("__LH__", $lh) | ConvertFrom-Json
+    $raw = Get-Content -Raw "$PSScriptRoot\$name.py"
+    $src = $raw -split "(?m)^# %%\s*$", 2
+    $templatePath = if ($name -eq 'nb_dq_config_sync' -and (Test-Path "$PSScriptRoot\..\archive\version-not-connected\definitions\DQ-Dev\Notebook\nb_dq_config_sync\notebook-content.ipynb")) { "$PSScriptRoot\..\archive\version-not-connected\definitions\DQ-Dev\Notebook\nb_dq_config_sync\notebook-content.ipynb" } else { "$PSScriptRoot\nb_dq_maintenance.ipynb" }
+    $nb = (Get-Content -Raw $templatePath).Replace("__WS__", $WorkspaceId).Replace("__LH__", $lh) | ConvertFrom-Json
     $param = [pscustomobject]@{ cell_type = "code"; metadata = [pscustomobject]@{ tags = @("parameters") }; source = (To-Lines $src[0]); outputs = @(); execution_count = $null }
-    $code = $nb.cells[1]; $code.source = (To-Lines $src[1])
+    $code = $nb.cells[1]; $code.source = To-Lines ($(if ($src.Count -gt 1) { $src[1] } else { $raw }))
     $nb.cells = @([pscustomobject]@{ cell_type = "markdown"; metadata = [pscustomobject]@{}; source = @("# $name") }, $param, $code)
     $json = $nb | ConvertTo-Json -Depth 20
     $def = @{ format = "ipynb"; parts = @(@{ path = "notebook-content.ipynb"; payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)); payloadType = "InlineBase64" }) }

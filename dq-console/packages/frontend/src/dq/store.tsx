@@ -24,6 +24,7 @@ type Store = Data & {
   toast: (m: string, ms?: number) => void;
   openDrawer: (node: ReactNode) => void; closeDrawer: () => void;
   go: (v: string) => void;
+  hideDataset: (datasetId: string) => void;
 };
 const Ctx = createContext<Store | null>(null);
 export const useDq = () => {
@@ -39,6 +40,7 @@ export function useDqData(): Omit<Store, 'toast' | 'openDrawer' | 'closeDrawer' 
   const [data, setData] = useState<Data>(empty);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [hiddenDatasetIds, setHiddenDatasetIds] = useState<Set<string>>(new Set());
 
   const fetchAll = useCallback(async (): Promise<Data> => {
     const [datasets, rules, scores, dims, workspaces] = await Promise.all([
@@ -107,7 +109,8 @@ export function useDqData(): Omit<Store, 'toast' | 'openDrawer' | 'closeDrawer' 
     return data.workspaces.find((w) => w.id === wid)?.name ?? (wid === HOME_WORKSPACE_ID ? 'DQ-Dev' : wid.slice(0, 8));
   }, [data.workspaces]);
 
-  return { ...data, loading, error, reload, evalDs, history, workspaceName };
+  const hideDataset = useCallback((datasetId: string) => setHiddenDatasetIds((current) => new Set(current).add(datasetId)), []);
+  return { ...data, datasets: data.datasets.filter((x) => !hiddenDatasetIds.has(x.dataset_id)), loading, error, reload, evalDs, history, workspaceName, hideDataset };
 }
 
 export const weightOf = (sev: string) => W[sev] ?? 1;

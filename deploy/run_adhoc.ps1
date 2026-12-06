@@ -16,7 +16,8 @@ function Wait-Op($r) {
 $items = (Invoke-RestMethod -Headers $h "$api/workspaces/$WorkspaceId/items").value
 $lh = ($items | Where-Object { $_.type -eq "Lakehouse" -and $_.displayName -eq "lh_dq" }).id
 $nbId = ($items | Where-Object { $_.type -eq "Notebook" -and $_.displayName -eq $Name }).id
-$nb = (Get-Content -Raw "$PSScriptRoot\nb_dq_maintenance.ipynb").Replace("__WS__", $WorkspaceId).Replace("__LH__", $lh) | ConvertFrom-Json
+$templatePath = if ($Name -eq 'nb_dq_config_sync' -and (Test-Path "$PSScriptRoot\..\archive\version-not-connected\definitions\DQ-Dev\Notebook\nb_dq_config_sync\notebook-content.ipynb")) { "$PSScriptRoot\..\archive\version-not-connected\definitions\DQ-Dev\Notebook\nb_dq_config_sync\notebook-content.ipynb" } else { "$PSScriptRoot\nb_dq_maintenance.ipynb" }
+$nb = (Get-Content -Raw $templatePath).Replace("__WS__", $WorkspaceId).Replace("__LH__", $lh) | ConvertFrom-Json
 $code = Get-Content -Raw $CodeFile
 $lines = @($code -split "`r?`n" | ForEach-Object { "$_`n" }); $lines[-1] = $lines[-1].TrimEnd("`n")
 $nb.cells[0].source = @("# $Name")
