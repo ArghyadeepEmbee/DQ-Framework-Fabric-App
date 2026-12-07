@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import './dq.css';
 import './dq-overrides.css';
+import './standard-fabric.css'; // the Standard look (Fabric style); scoped to html[data-dq-theme="standard"]
 import { ThemeSwitcher } from './ThemeSwitcher'; // theme picker (top right): restyles only, per viewer
 import { REPORT_URL, runItem } from './api';
 import { Overview } from './Overview';

@@ -1,8 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   HOME_WORKSPACE_ID, LAKEHOUSE_NAME, listLakehouses, listLakehouseTables, loadProfile, loadStandardRules, requestDatasetDelete, runChecks, runWithRetry, utcMs,
-  saveDatasetEdit, saveRuleEdit, type Dataset,
+  saveDatasetEdit, saveRuleEdit, type Dataset, listAccessMembers, listDatasetSettings, saveDatasetSettings, type AccessMember, type DatasetSetting,
 } from './api';
+
+/** Picks a person who has a role in the dataset's workspace; an address saved earlier stays selectable even if it has no role now. */
+function PersonPick({ label, value, onChange, people, disabled }: { label: string; value: string; onChange: (v: string) => void; people?: AccessMember[]; disabled?: boolean }) {
+  const known = !value || (people ?? []).some((p) => p.email === value.toLowerCase());
+  return (
+    <div className="field"><label>{label}</label>
+      <select value={value.toLowerCase()} onChange={(e) => onChange(e.target.value)} disabled={disabled || !people}>
+        <option value="">{people ? 'Not set' : 'Loading people…'}</option>
+        {!known && <option value={value.toLowerCase()}>{value} (no role in the workspace)</option>}
+        {(people ?? []).map((p) => <option key={p.email} value={p.email}>{p.name} · {p.email}</option>)}
+      </select></div>
+  );
+}
 import { useDq } from './store';
 import { Badge, ErrorCard, Loading, StatusBadge, ago, fmt, scoreColor } from './ui';
 import { applyEditsNow } from './Rules';
@@ -209,6 +222,12 @@ function DatasetWizard({ edit }: { edit?: Dataset }) {
   const [layer, setLayer] = useState<string | null>(edit ? edit.layer : null);   // null = not chosen yet ('' = None)
   const [sla, setSla] = useState(edit?.sla_hours || 24);
   const [owner, setOwner] = useState(edit?.owner_email ?? '');
+  // contacts (alert e-mails) and lineage, kept in the config database through the server functions
+  const [eng1, setEng1] = useState('');
+  const [eng2, setEng2] = useState('');
+  const [prevStage, setPrevStage] = useState('');
+  const [savedSetting, setSavedSetting] = useState<DatasetSetting | null>(null);
+  const [people, setPeople] = useState<Record<string, AccessMember[]>>({});
   // step 2 - profile and keys
   const [prof, setProf] = useState<ColInfo[]>([]);
   const [profLoaded, setProfLoaded] = useState(false);
@@ -242,6 +261,23 @@ function DatasetWizard({ edit }: { edit?: Dataset }) {
     listLakehouseTables(wsId, lakeId).then((t) => { if (live) setTablesByLake((m) => ({ ...m, [lakeId]: t })); }).catch((e) => { if (live) setErr(`Could not list tables: ${e.message}`); });
     return () => { live = false; };
   }, [lakeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (people[wsId]) return;
+    let live = true;
+    listAccessMembers(wsId).then((r) => { if (live) setPeople((m) => ({ ...m, [wsId]: r.members })); }).catch(() => { if (live) setPeople((m) => ({ ...m, [wsId]: [] })); });
+    return () => { live = false; };
+  }, [wsId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!edit) return;
+    let live = true;
+    listDatasetSettings().then((l) => {
+      if (!live) return;
+      const s = l.find((x) => x.datasetId === edit.dataset_id) ?? null;
+      setSavedSetting(s);
+      if (s) { setEng1(s.dataEngineer1); setEng2(s.dataEngineer2); setPrevStage(s.previousStage); if (s.dataOwner) setOwner(s.dataOwner); }
+    }).catch(() => { /* settings unavailable: the fields start empty */ });
+    return () => { live = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let live = true;
     loadStandardRules().then((l) => { if (live) setLib(l); }).catch((e) => { if (live) setErr(`Could not load the standard rule library (dq_standard_rule): ${e.message}`); });
@@ -335,8 +371,14 @@ function DatasetWizard({ edit }: { edit?: Dataset }) {
       const dsChanged = !isEdit || (['layer', 'primary_key', 'owner_email', 'sla_hours', 'load_date_column', 'pii_columns', 'is_active'] as const)
         .some((k) => String(row[k] ?? '') !== String(edit[k] ?? ''));
       const edits = planRuleEdits(datasetId, savedRules, picks, lib, ctx, ruleIdMaker(table, d.rules.map((r) => r.rule_id)));
-      if (!dsChanged && !edits.length) { d.toast('Nothing changed.'); d.closeDrawer(); return; }
+      const contacts = { datasetId, previousStage: prevStage, dataOwner: owner.trim(), dataEngineer1: eng1.trim(), dataEngineer2: eng2.trim() };
+      const contactsChanged = !savedSetting ? !!(contacts.previousStage || contacts.dataOwner || contacts.dataEngineer1 || contacts.dataEngineer2)
+        : contacts.previousStage !== savedSetting.previousStage || contacts.dataOwner !== savedSetting.dataOwner
+          || contacts.dataEngineer1 !== savedSetting.dataEngineer1 || contacts.dataEngineer2 !== savedSetting.dataEngineer2;
+      if (!dsChanged && !edits.length && !contactsChanged) { d.toast('Nothing changed.'); d.closeDrawer(); return; }
       setMsg('Saving …');
+      if (contactsChanged) await saveDatasetSettings(contacts);   // instant: no sync needed
+      if (!dsChanged && !edits.length) { d.toast('Contacts and previous stage saved.'); d.closeDrawer(); return; }
       if (dsChanged) await saveDatasetEdit(row, isEdit ? 'Dataset edited' : 'Dataset onboarded');
       for (const r of edits) await saveRuleEdit(r);
       d.hideNow([datasetId], false);            // onboarding again after a delete in this session: show it
@@ -382,9 +424,23 @@ function DatasetWizard({ edit }: { edit?: Dataset }) {
                 {STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
               <div className="hint">{layer === null ? 'Decides which standard rules you can pick.' : `Rules from the ${libraryStage(layer)} library${libraryStage(layer) !== (layer || 'None') ? ` (${stageLabel(layer)} uses Bronze)` : ''}.`}</div></div>
-            <div className="field"><label>Freshness SLA (hours)</label><input type="number" min={1} value={sla} onChange={(e) => setSla(Number(e.target.value))} disabled={working} /></div>
+            <div className="field"><label>Previous stage</label>
+              <select value={prevStage} onChange={(e) => setPrevStage(e.target.value)} disabled={working}>
+                <option value="">None (first stage / source system)</option>
+                {d.datasets.filter((x) => x.dataset_id !== datasetId).sort((a, b) => a.dataset_id.localeCompare(b.dataset_id))
+                  .map((x) => <option key={x.dataset_id} value={x.dataset_id}>{x.dataset_id}{x.layer ? ` · ${stageLabel(x.layer)}` : ''}</option>)}
+              </select>
+              <div className="hint">The dataset this one is built from. Failed records are compared with it to suggest whether the problem is in the source or in the transformation.</div></div>
           </div>
-          <div className="field"><label>Data owner (alerts)</label><input value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="owner@company.com" disabled={working} /></div>
+          <div className="row2">
+            <div className="field"><label>Freshness SLA (hours)</label><input type="number" min={1} value={sla} onChange={(e) => setSla(Number(e.target.value))} disabled={working} /></div>
+            <PersonPick label="Data owner" value={owner} onChange={setOwner} people={people[wsId]} disabled={working} />
+          </div>
+          <div className="row2">
+            <PersonPick label="Data engineer 1" value={eng1} onChange={setEng1} people={people[wsId]} disabled={working} />
+            <PersonPick label="Data engineer 2" value={eng2} onChange={setEng2} people={people[wsId]} disabled={working} />
+          </div>
+          <div className="hint" style={{ marginTop: -4, marginBottom: 8 }}>The data owner and data engineers get an e-mail when rules fail, a rule is edited, or a quarantined record is put in review, marked fixed or accepted.</div>
           {!isEdit && table && <div className="hint">Dataset name: <span className="mono">{datasetId}</span>{taken && ' — already registered (use Edit in the list)'}</div>}
           {!isEdit && !!earlier?.length && <div className="banner" style={{ marginTop: 8 }}>
             This table was profiled {profiledAgo(earlier[0].profiled_at)} ({earlier[0].row_count.toLocaleString()} rows, {earlier.length} columns). Use that profile, or profile again for fresh numbers.</div>}

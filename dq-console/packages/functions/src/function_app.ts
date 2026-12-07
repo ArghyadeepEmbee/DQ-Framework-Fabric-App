@@ -28,6 +28,7 @@ const TARGETS: Record<string, { id: string; jobType: 'Pipeline' | 'RunNotebook';
   // checks several datasets in ONE Spark session, then rebuilds the reporting tables (the app's "Run selected")
   nb_dq_run_selected: { id: '', jobType: 'RunNotebook', params: ['dataset_ids', 'load_date', 'as_of_ts', 'pipeline_run_id'] },
   nb_dq_reporting: { id: '', jobType: 'RunNotebook', params: [] }, // rebuilds the score tables after app-started runs
+  nb_dq_audit_cleanup: { id: '', jobType: 'RunNotebook', params: [] }, // deletes audit rows older than the retention setting
 };
 
 type Ctx = RayfinContext<Record<string, never>, AudienceType.Fabric | AudienceType.Storage | AudienceType.Sql>;
@@ -69,7 +70,7 @@ function callerEmail(ctx: Ctx): string {
   return email;
 }
 
-const AUDIT_AREAS = ['Datasets', 'Rules', 'Run', 'Schedule', 'Quarantine'];
+const AUDIT_AREAS = ['Datasets', 'Rules', 'Run', 'Schedule', 'Quarantine', 'Settings', 'Alerts'];
 /** Writes one audit row stamped with the verified caller. Never throws: an audit failure must not undo the action. */
 async function audit(ctx: Ctx, area: string, action: string, target: string, details: string, outcome: string): Promise<boolean> {
   try {
@@ -83,6 +84,65 @@ async function audit(ctx: Ctx, area: string, action: string, target: string, det
     return false;
   }
 }
+
+// ---------------------------------------------------------------- app settings (dbo.app_setting)
+async function getSetting(ctx: Ctx, key: string): Promise<string> {
+  const r = await sql(ctx, 'SELECT setting_value FROM dbo.app_setting WHERE setting_key = @k', [['k', TYPES.NVarChar, key]]);
+  return String(r[0]?.setting_value ?? '');
+}
+async function setSetting(ctx: Ctx, key: string, value: string | null) {
+  await sql(ctx, `MERGE dbo.app_setting AS t USING (SELECT @k AS setting_key) AS s ON t.setting_key = s.setting_key
+    WHEN MATCHED THEN UPDATE SET setting_value = @v, updated_by = @u, updated_at = SYSUTCDATETIME()
+    WHEN NOT MATCHED THEN INSERT (setting_key, setting_value, updated_by) VALUES (@k, @v, @u);`,
+  [['k', TYPES.NVarChar, key], ['v', TYPES.NVarChar, value], ['u', TYPES.NVarChar, callerEmail(ctx)]]);
+}
+const RETENTION_MIN = 30;
+const RETENTION_MAX = 365;
+const RETENTION_DEFAULT = 90;
+
+// ---------------------------------------------------------------- e-mail alerts (through a mail flow webhook)
+// The app sends alerts to a mail flow (a Power Automate "When an HTTP request is received" flow that sends an Outlook
+// e-mail): POST { to, subject, html, datasetId, event }. The flow URL is kept in dbo.app_setting (alert_flow_url).
+const APP_URL = 'https://high-petal-f2dfd5f1be-southeastasia.webapp.fabricapps.net';
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+async function datasetContacts(ctx: Ctx, datasetId: string): Promise<string[]> {
+  if (!datasetId) return [];
+  const r = await sql(ctx, 'SELECT data_owner, data_engineer_1, data_engineer_2 FROM dbo.dataset_setting WHERE dataset_id = @d', [['d', TYPES.NVarChar, datasetId]]);
+  const row = r[0] ?? {};
+  return [...new Set([row.data_owner, row.data_engineer_1, row.data_engineer_2].map((x) => String(x ?? '').trim().toLowerCase()).filter((x) => x.includes('@')))];
+}
+
+/** Sends one alert e-mail and records the outcome in the audit log (area Alerts). Never throws. */
+async function sendAlert(ctx: Ctx, to: string[], event: string, datasetId: string, subject: string, lines: [string, string][]): Promise<string> {
+  const rcpt = [...new Set(to.filter(Boolean))];
+  try {
+    if (!rcpt.length) return 'no recipients';
+    const url = await getSetting(ctx, 'alert_flow_url');
+    if (!url) {
+      await audit(ctx, 'Alerts', `Alert not sent: ${event}`, datasetId, `to ${rcpt.join(', ')} · no mail flow is set (Audit log → Settings)`, 'Skipped');
+      return 'no mail flow';
+    }
+    const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#242424">
+      <h2 style="font-size:18px;margin:0 0 12px">${esc(subject)}</h2>
+      <table style="border-collapse:collapse">${lines.map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0;color:#616161">${esc(k)}</td><td style="padding:4px 0"><b>${esc(v)}</b></td></tr>`).join('')}</table>
+      <p style="margin-top:16px"><a href="${APP_URL}">Open the DQ Console</a></p>
+      <p style="color:#8a8a8a;font-size:12px">You receive this because you are a data owner or data engineer of ${esc(datasetId || 'this dataset')}.</p></div>`;
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to: rcpt.join(';'), subject: `[DQ] ${subject}`, html, datasetId, event }) });
+    const ok = res.ok;
+    await audit(ctx, 'Alerts', `Alert e-mail ${ok ? 'sent' : 'failed'}: ${event}`, datasetId, `to ${rcpt.join(', ')}${ok ? '' : ` · HTTP ${res.status}`}`, ok ? 'Completed' : 'Failed');
+    return ok ? 'sent' : `failed (HTTP ${res.status})`;
+  } catch (e) {
+    await audit(ctx, 'Alerts', `Alert e-mail failed: ${event}`, datasetId, `to ${rcpt.join(', ')} · ${(e as Error).message}`, 'Failed');
+    return 'failed';
+  }
+}
+
+/** Which app actions alert the dataset's owner and engineers (rule failures are alerted by the DQ engine itself). */
+const ALERTED = (area: string, action: string) =>
+  (area === 'Rules' && /^Rule (created|edited|activated|retired)/.test(action))
+  || (area === 'Quarantine' && /^Status set to (In review|Fixed|Accepted)/.test(action));
 
 async function fabric(ctx: Ctx, path: string, init?: RequestInit): Promise<Response> {
   return fetch(`${FABRIC}${path}`, {
@@ -131,6 +191,7 @@ udf.func(
     const instanceId = loc.split('/').filter(Boolean).pop() ?? '';
     if (!instanceId) throw new Error('Fabric did not return a job instance id');
     // check runs are user actions worth auditing; the sync, reporting rebuild and profiling are housekeeping
+    if (target === 'nb_dq_audit_cleanup') await audit(ctx, 'Settings', 'Audit log cleanup started', target, 'run now from the app', 'Started');
     if (target === 'nb_dq_run_selected' || target === 'nb_dq_engine' || t.jobType === 'Pipeline') {
       const what = given.dataset_ids || given.dataset_id || 'all active datasets';
       const extra = Object.entries(given).filter(([k, v]) => v && !['dataset_ids', 'dataset_id', 'pipeline_run_id'].includes(k)).map(([k, v]) => `${k}=${v}`).join(', ');
@@ -164,9 +225,12 @@ udf.func(
   [],
 );
 
-// Pipelines whose Fabric schedule the console may read and switch on/off. Only `enabled` is ever changed:
-// the repeat, times, time zone and dates are sent back exactly as Fabric returned them.
-const SCHEDULABLE = ['pl_dq_orchestrator'];
+// Items whose Fabric schedule the console may read and switch on/off. For pl_dq_orchestrator only `enabled` is ever
+// changed (the repeat, times, time zone and dates are sent back exactly as Fabric returned them); the audit cleanup
+// notebook's daily time can also be set from the app (saveDailySchedule).
+const SCHEDULABLE = ['pl_dq_orchestrator', 'nb_dq_audit_cleanup'];
+const TIME_SETTABLE = ['nb_dq_audit_cleanup'];
+const SCHEDULE_LABEL: Record<string, string> = { pl_dq_orchestrator: 'Scheduled run', nb_dq_audit_cleanup: 'Scheduled audit log cleanup' };
 type FabricSchedule = {
   id: string;
   enabled: boolean;
@@ -221,8 +285,39 @@ udf.func(
     // read it back so the app shows what Fabric really holds
     const after = await fabric(ctx, path);
     const info = toInfo(after.ok ? ((await after.json()) as FabricSchedule) : { ...s, enabled: !!enabled });
-    await audit(ctx, 'Schedule', `Scheduled run turned ${info.enabled ? 'on' : 'off'}`, target,
+    await audit(ctx, 'Schedule', `${SCHEDULE_LABEL[target] ?? 'Schedule'} turned ${info.enabled ? 'on' : 'off'}`, target,
       `${info.type}${info.times.length ? ` ${info.times.join(', ')}` : ''}${info.timeZone ? ` (${info.timeZone})` : ''}`, 'Completed');
+    return info;
+  },
+  [],
+);
+
+/**
+ * Daily schedule at a set time (HH:mm, India Standard Time) for an item whose time may be set from the app (the audit
+ * cleanup notebook). Updates the item's first schedule, or creates one when it has none.
+ */
+udf.func(
+  'saveDailySchedule',
+  async (target: string, time: string, enabled: boolean, ctx: Ctx): Promise<ScheduleInfo> => {
+    if (!TIME_SETTABLE.includes(target)) throw new Error(`The time of '${target}' cannot be set from the console`);
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('time must be HH:mm (24-hour)');
+    const base = await schedulable(ctx, target);
+    const list = await fabric(ctx, base);
+    if (!list.ok) throw new Error(`Could not read the schedule: HTTP ${list.status} ${await list.text()}`);
+    const existing = (((await list.json()) as { value?: FabricSchedule[] }).value ?? [])[0];
+    const now = new Date();
+    const configuration = {
+      type: 'Daily', times: [time], localTimeZoneId: 'India Standard Time',
+      startDateTime: existing?.configuration?.startDateTime || now.toISOString().slice(0, 19) + 'Z',
+      endDateTime: new Date(now.getTime() + 5 * 365 * 86400000).toISOString().slice(0, 19) + 'Z',
+    };
+    const res = existing
+      ? await fabric(ctx, `${base}/${existing.id}`, { method: 'PATCH', body: JSON.stringify({ enabled: !!enabled, configuration }) })
+      : await fabric(ctx, base, { method: 'POST', body: JSON.stringify({ enabled: !!enabled, configuration }) });
+    if (!res.ok) throw new Error(`Fabric refused the schedule: HTTP ${res.status} ${await res.text()}`);
+    const saved = (await res.json().catch(() => null)) as FabricSchedule | null;
+    const info = toInfo(saved?.id ? saved : { id: existing?.id ?? '', enabled: !!enabled, configuration });
+    await audit(ctx, 'Schedule', `${SCHEDULE_LABEL[target] ?? 'Schedule'} set`, target, `daily at ${time} (India Standard Time), ${enabled ? 'on' : 'off'}`, 'Completed');
     return info;
   },
   [],
@@ -303,10 +398,125 @@ udf.func(
 /** Records a user action that happens in the browser (rule/dataset edits, quarantine status). The user is stamped here. */
 udf.func(
   'logAudit',
-  async (area: string, action: string, target: string, details: string, outcome: string, ctx: Ctx): Promise<{ ok: boolean }> => {
-    if (!AUDIT_AREAS.includes(area)) throw new Error(`area must be one of ${AUDIT_AREAS.join(', ')}`);
+  async (area: string, action: string, target: string, details: string, outcome: string, datasetId: string, ctx: Ctx): Promise<{ ok: boolean; alert: string }> => {
+    if (!AUDIT_AREAS.includes(area) || area === 'Alerts') throw new Error(`area must be one of ${AUDIT_AREAS.filter((a) => a !== 'Alerts').join(', ')}`);
     if (!action.trim()) throw new Error('action is required');
-    return { ok: await audit(ctx, area, action, target, details, outcome) };
+    const ok = await audit(ctx, area, action, target, details, outcome);
+    // rule changes and quarantine reviews/fixes/accepts alert the dataset's data owner and data engineers by e-mail
+    let alert = '';
+    if (ALERTED(area, action) && datasetId) {
+      const who = callerEmail(ctx);
+      alert = await sendAlert(ctx, await datasetContacts(ctx, datasetId), action, datasetId, `${action} · ${datasetId}`,
+        [['Dataset', datasetId], ['What', action], ['Item', target], ...(details ? [['Details', details] as [string, string]] : []), ['By', who], ['When (UTC)', new Date().toISOString().slice(0, 16).replace('T', ' ')]]);
+    }
+    return { ok, alert };
+  },
+  [],
+);
+
+// ---------------------------------------------------------------- settings: audit retention, mail flow
+type AppSettings = { auditRetentionDays: number; alertFlowSet: boolean; alertFlowHost: string };
+udf.func(
+  'getAppSettings',
+  async (ctx: Ctx): Promise<AppSettings> => {
+    const days = Number(await getSetting(ctx, 'audit_retention_days')) || RETENTION_DEFAULT;
+    const url = await getSetting(ctx, 'alert_flow_url');
+    let host = '';
+    try { host = url ? new URL(url).host : ''; } catch { host = ''; }
+    return { auditRetentionDays: Math.min(RETENTION_MAX, Math.max(RETENTION_MIN, days)), alertFlowSet: !!url, alertFlowHost: host };
+  },
+  [],
+);
+
+/** How long audit rows are kept (30 to 365 days); nb_dq_audit_cleanup deletes older rows. */
+udf.func(
+  'setAuditRetention',
+  async (days: number, ctx: Ctx): Promise<{ auditRetentionDays: number }> => {
+    const d = Math.floor(Number(days));
+    if (!(d >= RETENTION_MIN && d <= RETENTION_MAX)) throw new Error(`Retention must be between ${RETENTION_MIN} and ${RETENTION_MAX} days`);
+    const before = Number(await getSetting(ctx, 'audit_retention_days')) || RETENTION_DEFAULT;
+    await setSetting(ctx, 'audit_retention_days', String(d));
+    await audit(ctx, 'Settings', 'Audit retention changed', 'audit_retention_days', `${before} → ${d} days`, 'Saved');
+    return { auditRetentionDays: d };
+  },
+  [],
+);
+
+/** The mail flow webhook alerts are posted to ('' removes it). Only https URLs are accepted. The URL is never returned. */
+udf.func(
+  'setAlertFlow',
+  async (url: string, ctx: Ctx): Promise<{ alertFlowSet: boolean; alertFlowHost: string }> => {
+    const u = url.trim();
+    if (u) {
+      let parsed: URL;
+      try { parsed = new URL(u); } catch { throw new Error('That is not a valid URL'); }
+      if (parsed.protocol !== 'https:') throw new Error('The mail flow URL must start with https://');
+    }
+    await setSetting(ctx, 'alert_flow_url', u || null);
+    await audit(ctx, 'Settings', u ? 'Alert mail flow set' : 'Alert mail flow removed', 'alert_flow_url', u ? new URL(u).host : '', 'Saved');
+    return { alertFlowSet: !!u, alertFlowHost: u ? new URL(u).host : '' };
+  },
+  [],
+);
+
+/** Sends a test alert to the signed-in user. */
+udf.func(
+  'sendTestAlert',
+  async (ctx: Ctx): Promise<{ result: string }> => {
+    const me = callerEmail(ctx);
+    return { result: await sendAlert(ctx, [me], 'Test alert', '', 'Test alert from the DQ Console', [['Sent to', me], ['Purpose', 'Checks that alert e-mails arrive']]) };
+  },
+  [],
+);
+
+// ---------------------------------------------------------------- dataset contacts and previous stage (dbo.dataset_setting)
+type DatasetSetting = { datasetId: string; previousStage: string; dataOwner: string; dataEngineer1: string; dataEngineer2: string; updatedBy: string; updatedAt: string };
+udf.func(
+  'listDatasetSettings',
+  async (ctx: Ctx): Promise<DatasetSetting[]> => {
+    const rows = await sql(ctx, 'SELECT dataset_id, previous_stage, data_owner, data_engineer_1, data_engineer_2, updated_by, updated_at FROM dbo.dataset_setting');
+    return rows.map((r) => ({ datasetId: String(r.dataset_id), previousStage: String(r.previous_stage ?? ''), dataOwner: String(r.data_owner ?? ''),
+      dataEngineer1: String(r.data_engineer_1 ?? ''), dataEngineer2: String(r.data_engineer_2 ?? ''), updatedBy: String(r.updated_by ?? ''), updatedAt: iso(r.updated_at) }));
+  },
+  [],
+);
+
+/** Saves who is alerted for a dataset and which dataset is its previous stage. Contacts must be e-mail addresses. */
+udf.func(
+  'saveDatasetSettings',
+  async (datasetId: string, previousStage: string, dataOwner: string, dataEngineer1: string, dataEngineer2: string, ctx: Ctx): Promise<DatasetSetting> => {
+    if (!datasetId.trim()) throw new Error('datasetId is required');
+    if (previousStage && previousStage === datasetId) throw new Error('A dataset cannot be its own previous stage');
+    const mail = (s: string, label: string) => {
+      const v = s.trim().toLowerCase();
+      if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) throw new Error(`${label} must be an e-mail address`);
+      return v || null;
+    };
+    const o = mail(dataOwner, 'Data owner'), e1 = mail(dataEngineer1, 'Data engineer 1'), e2 = mail(dataEngineer2, 'Data engineer 2');
+    const by = callerEmail(ctx);
+    await sql(ctx, `MERGE dbo.dataset_setting AS t USING (SELECT @d AS dataset_id) AS s ON t.dataset_id = s.dataset_id
+      WHEN MATCHED THEN UPDATE SET previous_stage = @p, data_owner = @o, data_engineer_1 = @e1, data_engineer_2 = @e2, updated_by = @u, updated_at = SYSUTCDATETIME()
+      WHEN NOT MATCHED THEN INSERT (dataset_id, previous_stage, data_owner, data_engineer_1, data_engineer_2, updated_by) VALUES (@d, @p, @o, @e1, @e2, @u);`, [
+      ['d', TYPES.NVarChar, clip(datasetId, 100)], ['p', TYPES.NVarChar, previousStage ? clip(previousStage, 100) : null],
+      ['o', TYPES.NVarChar, o], ['e1', TYPES.NVarChar, e1], ['e2', TYPES.NVarChar, e2], ['u', TYPES.NVarChar, by],
+    ]);
+    await audit(ctx, 'Datasets', 'Dataset contacts saved', datasetId,
+      `previous stage ${previousStage || 'none'} · owner ${o ?? '—'} · engineers ${[e1, e2].filter(Boolean).join(', ') || '—'}`, 'Saved');
+    return { datasetId, previousStage, dataOwner: o ?? '', dataEngineer1: e1 ?? '', dataEngineer2: e2 ?? '', updatedBy: by, updatedAt: new Date().toISOString() };
+  },
+  [],
+);
+
+// ---------------------------------------------------------------- previous-stage suggestions (written by the DQ engine)
+type Suggestion = { datasetId: string; ruleId: string; recordKey: string; previousStage: string; verdict: string; currentValue: string; previousValue: string; suggestion: string; runId: string };
+udf.func(
+  'listSuggestions',
+  async (ctx: Ctx): Promise<Suggestion[]> => {
+    const rows = await sql(ctx, `SELECT TOP 20000 run_id, dataset_id, rule_id, record_key, previous_stage, verdict, current_value, previous_value, suggestion
+      FROM dbo.quarantine_suggestion`);
+    return rows.map((r) => ({ runId: String(r.run_id), datasetId: String(r.dataset_id), ruleId: String(r.rule_id), recordKey: String(r.record_key),
+      previousStage: String(r.previous_stage ?? ''), verdict: String(r.verdict), currentValue: String(r.current_value ?? ''),
+      previousValue: String(r.previous_value ?? ''), suggestion: String(r.suggestion) }));
   },
   [],
 );
@@ -402,6 +612,11 @@ udf.func(
     ]);
     await audit(ctx, 'Quarantine', who ? 'Record assigned' : 'Record unassigned', `${datasetId} / ${ruleId} / ${recordKey}`,
       who ? `to ${name} (${who})` : '', 'Saved');
+    if (who) {
+      await sendAlert(ctx, [who], 'Record assigned to you', datasetId, `A quarantined record was assigned to you · ${datasetId}`,
+        [['Dataset', datasetId], ['Rule', ruleId], ['Record key', recordKey || '(empty key)'], ['Assigned by', by],
+          ['Next step', 'Open the Quarantine tab, filter "Assigned to me", then review, mark fixed or accept it.']]);
+    }
     return { datasetId, ruleId, recordKey, assignedTo: who, assignedToName: name, assignedBy: by, assignedAt: new Date().toISOString() };
   },
   [],

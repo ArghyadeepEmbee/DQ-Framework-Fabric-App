@@ -28,6 +28,13 @@
           "audienceType": "Fabric"
         },
         {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
           "name": "__generic_Storage",
           "direction": "in",
           "type": "FabricItem",
@@ -56,7 +63,7 @@
           }
         ]
       },
-      "functionCode": "udf.func(\r\n  'runItem',\r\n  async (target: string, parameters: Record<string, string>, ctx: Ctx): Promise<{ instanceId: string; jobType: string }> => {\r\n    const t = await resolveTarget(ctx, target);\r\n    const given = parameters ?? {};\r\n    for (const k of Object.keys(given)) {\r\n      if (!t.params.includes(k)) throw new Error(`Parameter '${k}' is not allowed for ${target}`);\r\n    }\r\n    const params =\r\n      t.jobType === 'Pipeline'\r\n        ? given\r\n        : Object.fromEntries(Object.entries(given).map(([k, v]) => [k, { value: String(v), type: 'string' }]));\r\n    const res = await fabric(ctx, `/workspaces/${WORKSPACE_ID}/items/${t.id}/jobs/instances?jobType=${t.jobType}`, {\r\n      method: 'POST',\r\n      body: JSON.stringify({ executionData: { parameters: params } }),\r\n    });\r\n    if (res.status !== 202) throw new Error(`Fabric refused to start ${target}: HTTP ${res.status} ${await res.text()}`);\r\n    const loc = res.headers.get('Location') ?? '';\r\n    const instanceId = loc.split('/').filter(Boolean).pop() ?? '';\r\n    if (!instanceId) throw new Error('Fabric did not return a job instance id');\r\n    return { instanceId, jobType: t.jobType };\r\n  },\r\n  [],\r\n)",
+      "functionCode": "udf.func(\r\n  'runItem',\r\n  async (target: string, parameters: Record<string, string>, ctx: Ctx): Promise<{ instanceId: string; jobType: string }> => {\r\n    const t = await resolveTarget(ctx, target);\r\n    const given = parameters ?? {};\r\n    for (const k of Object.keys(given)) {\r\n      if (!t.params.includes(k)) throw new Error(`Parameter '${k}' is not allowed for ${target}`);\r\n    }\r\n    const params =\r\n      t.jobType === 'Pipeline'\r\n        ? given\r\n        : Object.fromEntries(Object.entries(given).map(([k, v]) => [k, { value: String(v), type: 'string' }]));\r\n    const res = await fabric(ctx, `/workspaces/${WORKSPACE_ID}/items/${t.id}/jobs/instances?jobType=${t.jobType}`, {\r\n      method: 'POST',\r\n      body: JSON.stringify({ executionData: { parameters: params } }),\r\n    });\r\n    if (res.status !== 202) throw new Error(`Fabric refused to start ${target}: HTTP ${res.status} ${await res.text()}`);\r\n    const loc = res.headers.get('Location') ?? '';\r\n    const instanceId = loc.split('/').filter(Boolean).pop() ?? '';\r\n    if (!instanceId) throw new Error('Fabric did not return a job instance id');\r\n    // check runs are user actions worth auditing; the sync, reporting rebuild and profiling are housekeeping\r\n    if (target === 'nb_dq_run_selected' || target === 'nb_dq_engine' || t.jobType === 'Pipeline') {\r\n      const what = given.dataset_ids || given.dataset_id || 'all active datasets';\r\n      const extra = Object.entries(given).filter(([k, v]) => v && !['dataset_ids', 'dataset_id', 'pipeline_run_id'].includes(k)).map(([k, v]) => `${k}=${v}`).join(', ');\r\n      await audit(ctx, 'Run', 'Checks started', what, `${target}${extra ? ` (${extra})` : ''}`, 'Started');\r\n    }\r\n    return { instanceId, jobType: t.jobType };\r\n  },\r\n  [],\r\n)",
       "capabilities": []
     },
     {
@@ -84,6 +91,13 @@
           "type": "FabricItem",
           "alias": "",
           "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
         },
         {
           "name": "__generic_Storage",
@@ -144,6 +158,13 @@
           "audienceType": "Fabric"
         },
         {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
           "name": "__generic_Storage",
           "direction": "in",
           "type": "FabricItem",
@@ -197,6 +218,13 @@
           "audienceType": "Fabric"
         },
         {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
           "name": "__generic_Storage",
           "direction": "in",
           "type": "FabricItem",
@@ -230,7 +258,7 @@
           }
         ]
       },
-      "functionCode": "udf.func(\r\n  'setScheduleEnabled',\r\n  async (target: string, scheduleId: string, enabled: boolean, ctx: Ctx): Promise<ScheduleInfo> => {\r\n    if (!/^[0-9a-fA-F-]{36}$/.test(scheduleId)) throw new Error('scheduleId must be a GUID');\r\n    const path = `${await schedulable(ctx, target)}/${scheduleId}`;\r\n    const cur = await fabric(ctx, path);\r\n    if (!cur.ok) throw new Error(`Could not read the schedule: HTTP ${cur.status} ${await cur.text()}`);\r\n    const s = (await cur.json()) as FabricSchedule;\r\n    const res = await fabric(ctx, path, { method: 'PATCH', body: JSON.stringify({ enabled: !!enabled, configuration: s.configuration }) });\r\n    if (!res.ok) throw new Error(`Fabric refused to ${enabled ? 'turn on' : 'turn off'} the schedule: HTTP ${res.status} ${await res.text()}`);\r\n    // read it back so the app shows what Fabric really holds\r\n    const after = await fabric(ctx, path);\r\n    return toInfo(after.ok ? ((await after.json()) as FabricSchedule) : { ...s, enabled: !!enabled });\r\n  },\r\n  [],\r\n)",
+      "functionCode": "udf.func(\r\n  'setScheduleEnabled',\r\n  async (target: string, scheduleId: string, enabled: boolean, ctx: Ctx): Promise<ScheduleInfo> => {\r\n    if (!/^[0-9a-fA-F-]{36}$/.test(scheduleId)) throw new Error('scheduleId must be a GUID');\r\n    const path = `${await schedulable(ctx, target)}/${scheduleId}`;\r\n    const cur = await fabric(ctx, path);\r\n    if (!cur.ok) throw new Error(`Could not read the schedule: HTTP ${cur.status} ${await cur.text()}`);\r\n    const s = (await cur.json()) as FabricSchedule;\r\n    const res = await fabric(ctx, path, { method: 'PATCH', body: JSON.stringify({ enabled: !!enabled, configuration: s.configuration }) });\r\n    if (!res.ok) throw new Error(`Fabric refused to ${enabled ? 'turn on' : 'turn off'} the schedule: HTTP ${res.status} ${await res.text()}`);\r\n    // read it back so the app shows what Fabric really holds\r\n    const after = await fabric(ctx, path);\r\n    const info = toInfo(after.ok ? ((await after.json()) as FabricSchedule) : { ...s, enabled: !!enabled });\r\n    await audit(ctx, 'Schedule', `Scheduled run turned ${info.enabled ? 'on' : 'off'}`, target,\r\n      `${info.type}${info.times.length ? ` ${info.times.join(', ')}` : ''}${info.timeZone ? ` (${info.timeZone})` : ''}`, 'Completed');\r\n    return info;\r\n  },\r\n  [],\r\n)",
       "capabilities": []
     },
     {
@@ -258,6 +286,13 @@
           "type": "FabricItem",
           "alias": "",
           "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
         },
         {
           "name": "__generic_Storage",
@@ -306,6 +341,13 @@
           "type": "FabricItem",
           "alias": "",
           "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
         },
         {
           "name": "__generic_Storage",
@@ -361,6 +403,13 @@
           "audienceType": "Fabric"
         },
         {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
           "name": "__generic_Storage",
           "direction": "in",
           "type": "FabricItem",
@@ -390,6 +439,396 @@
         ]
       },
       "functionCode": "udf.func(\r\n  'listLakehouseTables',\r\n  async (workspaceId: string, lakehouseId: string, ctx: Ctx): Promise<{ schema: string; table: string }[]> => {\r\n    assertBrowsable(workspaceId);\r\n    if (!/^[0-9a-fA-F-]{36}$/.test(lakehouseId)) throw new Error('lakehouseId must be a GUID');\r\n    const api = await fabric(ctx, `/workspaces/${workspaceId}/lakehouses/${lakehouseId}/tables`);\r\n    if (api.ok) {\r\n      const v = ((await api.json()) as { data?: { name: string; schema?: string }[] }).data ?? [];\r\n      return v.map((t) => ({ schema: t.schema || 'dbo', table: t.name }));\r\n    }\r\n    // fallback: OneLake directory listing (schema-enabled lakehouses)\r\n    const list = async (directory: string): Promise<string[]> => {\r\n      const url = `${ONELAKE}/${workspaceId}?resource=filesystem&recursive=false&directory=${encodeURIComponent(directory)}`;\r\n      const r = await fetch(url, { headers: { Authorization: `Bearer ${ctx.Tokens.Storage}` } });\r\n      if (!r.ok) throw new Error(`OneLake listing failed for ${directory}: HTTP ${r.status}`);\r\n      const body = (await r.json()) as { paths?: { name: string; isDirectory?: string }[] };\r\n      return (body.paths ?? []).filter((p) => p.isDirectory === 'true').map((p) => p.name.split('/').pop() ?? '');\r\n    };\r\n    const out: { schema: string; table: string }[] = [];\r\n    for (const schema of await list(`${lakehouseId}/Tables`)) {\r\n      for (const table of await list(`${lakehouseId}/Tables/${schema}`)) out.push({ schema, table });\r\n    }\r\n    return out;\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "whoAmI",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "whoAmI"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ email: string }>",
+        "fabricFunctionParameters": [
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'whoAmI',\r\n  async (ctx: Ctx): Promise<{ email: string }> => ({ email: callerEmail(ctx) }),\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "logAudit",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "logAudit"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ ok: boolean }>",
+        "fabricFunctionParameters": [
+          {
+            "name": "area",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "action",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "target",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "details",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "outcome",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'logAudit',\r\n  async (area: string, action: string, target: string, details: string, outcome: string, ctx: Ctx): Promise<{ ok: boolean }> => {\r\n    if (!AUDIT_AREAS.includes(area)) throw new Error(`area must be one of ${AUDIT_AREAS.join(', ')}`);\r\n    if (!action.trim()) throw new Error('action is required');\r\n    return { ok: await audit(ctx, area, action, target, details, outcome) };\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "listAudit",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "listAudit"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<AuditRow[]>",
+        "fabricFunctionParameters": [
+          {
+            "name": "days",
+            "dataType": "number",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'listAudit',\r\n  async (days: number, ctx: Ctx): Promise<AuditRow[]> => {\r\n    const d = Math.min(365, Math.max(1, Math.floor(Number(days) || 30)));\r\n    const rows = await sql(ctx, `SELECT TOP 2000 audit_id, at_utc, user_email, area, action, target, details, outcome FROM dbo.audit_log\r\n      WHERE at_utc >= DATEADD(day, -@d, SYSUTCDATETIME()) ORDER BY audit_id DESC`, [['d', TYPES.Int, d]]);\r\n    return rows.map((r) => ({ id: Number(r.audit_id), at: iso(r.at_utc), user: String(r.user_email ?? ''), area: String(r.area ?? ''),\r\n      action: String(r.action ?? ''), target: String(r.target ?? ''), details: String(r.details ?? ''), outcome: String(r.outcome ?? '') }));\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "listAccessMembers",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "listAccessMembers"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ members: Member[]; groupsNotListed: number }>",
+        "fabricFunctionParameters": [
+          {
+            "name": "workspaceId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'listAccessMembers',\r\n  async (workspaceId: string, ctx: Ctx): Promise<{ members: Member[]; groupsNotListed: number }> => {\r\n    const m = await workspaceMembers(ctx, workspaceId);\r\n    return { members: m.members, groupsNotListed: m.groups };\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "listAssignments",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "listAssignments"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<Assignment[]>",
+        "fabricFunctionParameters": [
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'listAssignments',\r\n  async (ctx: Ctx): Promise<Assignment[]> => {\r\n    const rows = await sql(ctx, `SELECT dataset_id, rule_id, record_key, assigned_to, assigned_to_name, assigned_by, assigned_at FROM (\r\n        SELECT *, ROW_NUMBER() OVER (PARTITION BY dataset_id, rule_id, record_key ORDER BY assignment_id DESC) AS rn\r\n        FROM dbo.quarantine_assignment) x WHERE rn = 1 AND assigned_to IS NOT NULL`);\r\n    return rows.map((r) => ({ datasetId: String(r.dataset_id), ruleId: String(r.rule_id), recordKey: String(r.record_key),\r\n      assignedTo: String(r.assigned_to ?? ''), assignedToName: String(r.assigned_to_name ?? ''), assignedBy: String(r.assigned_by ?? ''), assignedAt: iso(r.assigned_at) }));\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "assignRecord",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "assignRecord"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<Assignment>",
+        "fabricFunctionParameters": [
+          {
+            "name": "workspaceId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "datasetId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ruleId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "recordKey",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "assignee",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'assignRecord',\r\n  async (workspaceId: string, datasetId: string, ruleId: string, recordKey: string, assignee: string, ctx: Ctx): Promise<Assignment> => {\r\n    const by = callerEmail(ctx);\r\n    // recordKey may be '': rows whose key column is empty (that is often why they failed) share one assignment, as their status does\r\n    if (!datasetId || !ruleId || typeof recordKey !== 'string') throw new Error('datasetId and ruleId are required');\r\n    const who = assignee.trim().toLowerCase();\r\n    let name = '';\r\n    if (who) {\r\n      const m = (await workspaceMembers(ctx, workspaceId)).members.find((x) => x.email === who);\r\n      if (!m) throw new Error(`${assignee} has no access to this dataset's workspace, so the record cannot be assigned to them.`);\r\n      name = m.name;\r\n    } else {\r\n      assertBrowsable(workspaceId);\r\n    }\r\n    await sql(ctx, `INSERT INTO dbo.quarantine_assignment (dataset_id, rule_id, record_key, assigned_to, assigned_to_name, assigned_by)\r\n      VALUES (@ds, @r, @k, @to, @n, @by)`, [\r\n      ['ds', TYPES.NVarChar, clip(datasetId, 100)], ['r', TYPES.NVarChar, clip(ruleId, 40)], ['k', TYPES.NVarChar, clip(recordKey, 200)],\r\n      ['to', TYPES.NVarChar, who || null], ['n', TYPES.NVarChar, name || null], ['by', TYPES.NVarChar, by],\r\n    ]);\r\n    await audit(ctx, 'Quarantine', who ? 'Record assigned' : 'Record unassigned', `${datasetId} / ${ruleId} / ${recordKey}`,\r\n      who ? `to ${name} (${who})` : '', 'Saved');\r\n    return { datasetId, ruleId, recordKey, assignedTo: who, assignedToName: name, assignedBy: by, assignedAt: new Date().toISOString() };\r\n  },\r\n  [],\r\n)",
       "capabilities": []
     }
   ],

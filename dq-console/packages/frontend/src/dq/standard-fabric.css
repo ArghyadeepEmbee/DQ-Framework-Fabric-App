@@ -1,0 +1,87 @@
+/* Standard theme, refreshed to look like the Microsoft Fabric portal (Fluent 2): Segoe UI Variable, a light left
+   navigation with a selected-item marker, a coloured item icon, Fluent tabs, quiet ribbon buttons, Fluent inputs.
+   Applies only while "Standard" is picked (ThemeSwitcher sets html[data-dq-theme]); the other themes are not affected.
+   Styles only: nothing moves, appears or disappears. */
+:root[data-dq-theme="standard"] {
+  --bg: #f5f5f5; --panel: #fff; --ink: #242424; --ink2: #616161; --ink3: #8a8a8a; --line: #e0e0e0; --line2: #f0f0f0;
+  --brand: #117865; --brand2: #0e6656; --brandSoft: #e3f1ee;
+  --stroke: #d1d1d1; --strokeAccent: #616161;
+  --shadow2: 0 1px 2px rgba(0, 0, 0, .12), 0 0 2px rgba(0, 0, 0, .10);
+  --shadow16: 0 6px 16px rgba(0, 0, 0, .14), 0 0 2px rgba(0, 0, 0, .12);
+}
+:root[data-dq-theme="standard"] body {
+  font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", sans-serif;
+  font-size: 14px; line-height: 20px; color: var(--ink); background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* left navigation: light, like the Fabric portal; the current page is a raised tile with a brand marker */
+:root[data-dq-theme="standard"] .rail { background: #fafafa; border-right: 1px solid var(--line); padding-top: 10px; gap: 4px; }
+:root[data-dq-theme="standard"] .rail button { position: relative; width: 52px; height: 54px; border-radius: 6px; color: #424242; font-size: 10px; font-weight: 400; }
+:root[data-dq-theme="standard"] .rail button:hover { background: #f0f0f0; color: var(--ink); }
+:root[data-dq-theme="standard"] .rail button.on { background: #fff; color: var(--brand); font-weight: 600; box-shadow: var(--shadow2); }
+:root[data-dq-theme="standard"] .rail button.on::before { content: ""; position: absolute; left: -2px; top: 16px; bottom: 16px; width: 3px; border-radius: 2px; background: var(--brand); }
+
+/* item header: coloured item icon tile, 20px semibold title (Fabric item page) */
+:root[data-dq-theme="standard"] .itemhead { padding: 16px 28px 0; border-bottom: 1px solid var(--line); }
+:root[data-dq-theme="standard"] .itemhead .row { gap: 14px; }
+:root[data-dq-theme="standard"] .itemicon { width: 36px; height: 36px; border-radius: 8px; background: var(--brand); color: #fff; }
+:root[data-dq-theme="standard"] .itemhead h1 { font-size: 20px; line-height: 28px; font-weight: 600; }
+:root[data-dq-theme="standard"] .itemhead .meta { font-size: 12px; color: var(--ink2); }
+
+/* tabs: Fluent tab list with a rounded 3px indicator */
+:root[data-dq-theme="standard"] .tabs { gap: 2px; margin-top: 12px; }
+:root[data-dq-theme="standard"] .tabs button { position: relative; padding: 10px 12px 12px; border-bottom: 0; color: #424242; font-weight: 400; border-radius: 4px 4px 0 0; }
+:root[data-dq-theme="standard"] .tabs button:hover { color: var(--ink); background: #f5f5f5; }
+:root[data-dq-theme="standard"] .tabs button.on { color: var(--ink); font-weight: 600; }
+:root[data-dq-theme="standard"] .tabs button.on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--brand); }
+
+/* ribbon: quiet command buttons like Fabric's command bar; the primary action stays filled */
+:root[data-dq-theme="standard"] .ribbon { padding: 8px 24px; gap: 4px; }
+:root[data-dq-theme="standard"] .ribbon .btn:not(.pri) { border-color: transparent; background: transparent; }
+:root[data-dq-theme="standard"] .ribbon .btn:not(.pri):hover { background: #f0f0f0; }
+:root[data-dq-theme="standard"] .content { padding: 24px 28px 40px; }
+
+/* buttons: Fluent 32px, 4px corners, semibold */
+:root[data-dq-theme="standard"] .btn { min-height: 32px; padding: 5px 12px; border: 1px solid var(--stroke); border-radius: 4px; font-weight: 600; background: #fff; color: var(--ink); }
+:root[data-dq-theme="standard"] .btn:hover { background: #f5f5f5; border-color: #c7c7c7; }
+:root[data-dq-theme="standard"] .btn:active { background: #e0e0e0; }
+:root[data-dq-theme="standard"] .btn.pri { background: var(--brand); border-color: transparent; color: #fff; }
+:root[data-dq-theme="standard"] .btn.pri:hover { background: var(--brand2); }
+:root[data-dq-theme="standard"] .btn.sm { min-height: 24px; padding: 2px 8px; font-size: 12px; }
+:root[data-dq-theme="standard"] .btn:focus-visible, :root[data-dq-theme="standard"] .tabs button:focus-visible,
+:root[data-dq-theme="standard"] .rail button:focus-visible { outline: 2px solid #000; outline-offset: 1px; }
+
+/* inputs: Fluent outline with the darker bottom stroke, brand underline on focus */
+:root[data-dq-theme="standard"] .toolbar select, :root[data-dq-theme="standard"] .toolbar input,
+:root[data-dq-theme="standard"] .field input, :root[data-dq-theme="standard"] .field select, :root[data-dq-theme="standard"] .field textarea,
+:root[data-dq-theme="standard"] .themepick select, :root[data-dq-theme="standard"] .modal textarea {
+  min-height: 32px; border: 1px solid var(--stroke); border-bottom-color: var(--strokeAccent); border-radius: 4px; background: #fff; padding: 5px 10px;
+}
+:root[data-dq-theme="standard"] .toolbar select:focus, :root[data-dq-theme="standard"] .toolbar input:focus,
+:root[data-dq-theme="standard"] .field input:focus, :root[data-dq-theme="standard"] .field select:focus, :root[data-dq-theme="standard"] .field textarea:focus,
+:root[data-dq-theme="standard"] .modal textarea:focus {
+  outline: none; border-bottom: 2px solid var(--brand); padding-bottom: 4px;
+}
+:root[data-dq-theme="standard"] .toolbar .muted { font-size: 13px; }
+:root[data-dq-theme="standard"] .field label { font-weight: 600; font-size: 13px; color: var(--ink); }
+
+/* cards and KPIs: white surfaces with Fluent's soft shadow */
+:root[data-dq-theme="standard"] .card { border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 2px rgba(0, 0, 0, .05); padding: 18px 20px; }
+:root[data-dq-theme="standard"] .card h3 { font-size: 16px; line-height: 22px; font-weight: 600; }
+:root[data-dq-theme="standard"] .kpi .lbl { font-size: 12px; font-weight: 600; color: var(--ink2); }
+:root[data-dq-theme="standard"] .kpi .val { font-size: 28px; font-weight: 600; }
+:root[data-dq-theme="standard"] .chip { border-color: var(--stroke); border-radius: 4px; padding: 3px 10px; }
+:root[data-dq-theme="standard"] .chip.on { background: var(--brandSoft); border-color: var(--brand); color: var(--brand2); }
+
+/* tables: white header, light row lines, hover like Fabric lists */
+:root[data-dq-theme="standard"] th { background: #fff; color: var(--ink2); font-size: 12px; font-weight: 600; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+:root[data-dq-theme="standard"] td { padding: 10px 12px; border-bottom: 1px solid var(--line2); }
+:root[data-dq-theme="standard"] tbody tr:hover td { background: #fafafa; }
+:root[data-dq-theme="standard"] .badge { border-radius: 4px; padding: 1px 8px; font-weight: 600; }
+
+/* side panel and toast: Fluent elevation */
+:root[data-dq-theme="standard"] .drawer.on { box-shadow: -8px 0 28px rgba(0, 0, 0, .18); }
+:root[data-dq-theme="standard"] .drawer header h2 { font-size: 20px; font-weight: 600; }
+:root[data-dq-theme="standard"] .toast { border-radius: 6px; box-shadow: var(--shadow16); }
+:root[data-dq-theme="standard"] .modal { border-radius: 8px; box-shadow: 0 24px 64px rgba(0, 0, 0, .24); }

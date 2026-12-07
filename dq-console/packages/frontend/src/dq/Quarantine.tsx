@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
-  HOME_WORKSPACE_ID, assignRecord, currentUser, listAccessMembers, listAssignments, loadQuarantine, logAudit, runAndWait, saveRemediation,
-  type AccessMember, type Assignment, type QuarantineRow,
+  HOME_WORKSPACE_ID, assignRecord, currentUser, listAccessMembers, listAssignments, listSuggestions, loadQuarantine, logAudit, runAndWait,
+  saveRemediation, saveRuleEdit, type AccessMember, type Assignment, type QuarantineRow, type Suggestion,
 } from './api';
+import { NO_SUGGESTION, verdictOf } from './suggestions';
 import { useDq } from './store';
 import { Badge, ErrorCard, Loading } from './ui';
 import { applyEditsNow, autoSync } from './Rules';
@@ -25,10 +26,16 @@ export function QuarantineView() {
   const [members, setMembers] = useState<Record<string, { list: AccessMember[]; groups: number } | { err: string }>>({});
   const [me, setMe] = useState('');
   const [busyKey, setBusyKey] = useState('');
+  // previous-stage suggestions, written by the DQ engine for the latest run of each dataset
+  const [suggestions, setSuggestions] = useState<Record<string, Suggestion> | null>(null);
+  const [accepting, setAccepting] = useState<QuarantineRow | null>(null);
 
   useEffect(() => {
     let live = true;
     currentUser().then((e) => { if (live) setMe(e); });
+    listSuggestions()
+      .then((l) => { if (live) setSuggestions(Object.fromEntries(l.map((s) => [`${s.datasetId}|${s.ruleId}|${s.recordKey}`, s]))); })
+      .catch(() => { if (live) setSuggestions({}); });
     listAssignments()
       .then((l) => { if (live) setAssignments(Object.fromEntries(l.map((a) => [`${a.datasetId}|${a.ruleId}|${a.recordKey}`, a]))); })
       .catch((e) => { if (live) { setAssignments({}); setAssignErr((e as Error).message); } });
@@ -105,12 +112,13 @@ export function QuarantineView() {
   const total = d.qcounts.filter((x) => matches(x.dataset_id, x.rule_id)).reduce((a, b) => a + b.n, 0);
   const fixed = list.filter((q) => statusOf(q) === 'Fixed').length;
 
-  const setStatus = async (q: QuarantineRow, status: string) => {
+  const setStatus = async (q: QuarantineRow, status: string, remarks = '') => {
     try {
       await saveRemediation(q.dataset_id, q.rule_id, q.record_key, status, me || undefined);
       setPending((p) => ({ ...p, [rk(q)]: status }));
       d.toast(`${q.record_key} → ${status} · applying…`);
-      void logAudit('Quarantine', `Status set to ${status}`, `${q.dataset_id} / ${q.rule_id} / ${q.record_key}`, `was ${statusOf(q)}`);
+      void logAudit('Quarantine', `Status set to ${status}`, `${q.dataset_id} / ${q.rule_id} / ${q.record_key}`,
+        `was ${statusOf(q)}${remarks ? ` · remarks: ${remarks}` : ''}`, 'Saved', q.dataset_id);
       autoSync(d.toast, d.reload);
     } catch (e) { d.toast(`Could not save: ${(e as Error).message}`); }
   };
@@ -139,6 +147,22 @@ export function QuarantineView() {
         {m.list.map((x) => <option key={x.email} value={x.email}>{x.name}{x.email === me ? ' (me)' : ''}</option>)}
       </select>
     );
+  };
+  const openSuggestion = (q: QuarantineRow, s: Suggestion) => {
+    const v = verdictOf(s.verdict);
+    d.openDrawer(<>
+      <header><h2>Suggestion · {q.record_key || '(empty key)'}</h2><button className="x" onClick={d.closeDrawer}>×</button></header>
+      <div className="body">
+        <div style={{ marginBottom: 12 }}><span className={`sg ${v.cls}`}>{v.label}</span></div>
+        <p style={{ fontSize: 14, lineHeight: 1.55, marginTop: 0 }}>{s.suggestion}</p>
+        <div className="facts" style={{ marginTop: 14 }}>
+          <span>This dataset</span><b>{q.dataset_id}</b><span>Previous stage</span><b>{s.previousStage || '—'}</b>
+          <span>Rule</span><b>{q.rule_id}</b><span>Value here</span><b className="mono">{s.currentValue || 'empty'}</b>
+          <span>Value in previous stage</span><b className="mono">{s.previousValue || (s.verdict === 'created_at_this_stage' ? 'record not found' : 'empty')}</b>
+        </div>
+        <p className="muted" style={{ fontSize: 12, marginTop: 14 }}>Worked out by the DQ engine during the latest run: the record is looked up by its key in the previous stage and the same rule is applied there.</p>
+      </div>
+      <footer><button className="btn" onClick={d.closeDrawer}>Close</button></footer></>);
   };
   const view = (q: QuarantineRow) => {
     let pretty = q.record_json;
@@ -183,7 +207,8 @@ export function QuarantineView() {
       {msg && <div className="banner" role="status">{msg}</div>}
       {assignErr && <div className="banner" role="status">Assignments could not be read: {assignErr}</div>}
       <div className="card qtable" style={{ padding: 0 }}>
-        <table><thead><tr><th>Status</th><th>Record key</th><th>Dataset</th><th>Rule</th><th>Severity</th><th>Reason</th><th>Record</th><th>Assigned to</th><th>Actions</th></tr></thead>
+        <table><thead><tr><th>Status</th><th>Record key</th><th>Dataset</th><th>Rule / reason</th><th>Severity</th><th>Record</th>
+          <th title="The engine compares the record with the dataset's previous stage">Suggestion</th><th>Assigned to</th><th>Actions</th></tr></thead>
           <tbody>
             {list.map((q, i) => {
               const st = statusOf(q); const col = d.rules.find((r) => r.rule_id === q.rule_id)?.column_name;
@@ -194,13 +219,21 @@ export function QuarantineView() {
                   <td><Badge cls={st}>{st}</Badge>{pending[rk(q)] && <span className="muted" style={{ fontSize: 11 }}> pending sync</span>}</td>
                   <td className="mono nowrap"><b>{q.record_key}</b></td>
                   <td className="clip" title={q.dataset_id}>{q.dataset_id}</td>
-                  <td className="nowrap">{q.rule_id}</td><td><Badge cls={sev(q)}>{sev(q)}</Badge></td>
-                  <td className="reason">{q.failure_reason}</td>
-                  <td className="mono clip" style={{ maxWidth: 190 }} title={preview}><button className="link mono" onClick={() => view(q)}>{preview || 'view'}</button></td>
+                  <td className="reason"><b className="nowrap">{q.rule_id}</b><div className="muted cell2">{q.failure_reason}</div></td>
+                  <td><Badge cls={sev(q)}>{sev(q)}</Badge></td>
+                  <td className="mono clip" style={{ maxWidth: 180 }} title={preview}><button className="link mono" onClick={() => view(q)}>{preview || 'view'}</button></td>
+                  <td className="sugg">{(() => {
+                    if (!suggestions) return <span className="muted">…</span>;
+                    const s = suggestions[ak(q)];
+                    if (!s) return <span className="muted" title={NO_SUGGESTION}>No comparison</span>;
+                    const v = verdictOf(s.verdict);
+                    return <button className="sg-btn" onClick={() => openSuggestion(q, s)} title={s.suggestion}>
+                      <span className={`sg ${v.cls}`}>{v.label}</span><span className="sg-text">{s.suggestion}</span></button>;
+                  })()}</td>
                   <td>{assignCell(q)}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {st === 'New' || st === 'In review'
-                      ? <><button className="btn sm" onClick={() => void setStatus(q, 'Fixed')}>Mark fixed</button> {st === 'New' && <button className="btn sm" onClick={() => void setStatus(q, 'In review')}>In review</button>} <button className="btn sm" onClick={() => void setStatus(q, 'Accepted')}>Accept</button></>
+                      ? <><button className="btn sm" onClick={() => void setStatus(q, 'Fixed')}>Mark fixed</button> {st === 'New' && <button className="btn sm" onClick={() => void setStatus(q, 'In review')}>In review</button>} <button className="btn sm" onClick={() => setAccepting(q)}>Accept</button></>
                       : <button className="btn sm" onClick={() => void setStatus(q, 'New')}>Undo</button>}
                   </td>
                 </tr>
@@ -209,6 +242,58 @@ export function QuarantineView() {
             {!list.length && <tr><td colSpan={9} className="empty">No quarantined records for this filter.</td></tr>}
           </tbody></table>
       </div>
+      {accepting && <AcceptDialog q={accepting} onClose={() => setAccepting(null)}
+        onAccept={async (remarks, retire) => {
+          const q = accepting;
+          await setStatus(q, 'Accepted', remarks);
+          if (retire) {
+            const r = d.rules.find((x) => x.rule_id === q.rule_id);
+            if (r?.is_active) {
+              try { await saveRuleEdit({ ...r, is_active: false }, 'Rule retired'); d.toast(`${q.record_key} accepted · ${r.rule_id} retire saved · applying…`); }
+              catch (e) { d.toast(`Accepted, but the rule could not be retired: ${(e as Error).message}`, 8000); }
+            }
+          }
+          setAccepting(null);
+        }} />}
     </>
+  );
+}
+
+/** Accepting a failed record: remarks are required, and retiring the rule is offered (a rule whose failures get accepted is often wrong). */
+function AcceptDialog({ q, onClose, onAccept }: { q: QuarantineRow; onClose: () => void; onAccept: (remarks: string, retire: boolean) => Promise<void> }) {
+  const d = useDq();
+  const rule = d.rules.find((x) => x.rule_id === q.rule_id);
+  const [remarks, setRemarks] = useState('');
+  const [retire, setRetire] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const ok = remarks.trim().length >= 5;
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  }, [busy, onClose]);
+  return (
+    <div className="modal-scrim" onClick={() => !busy && onClose()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="accept-title" onClick={(e) => e.stopPropagation()}>
+        <h2 id="accept-title">Accept failed record {q.record_key || '(empty key)'}</h2>
+        <div className="facts" style={{ marginBottom: 14 }}>
+          <span>Dataset</span><b>{q.dataset_id}</b><span>Rule</span><b>{q.rule_id}{rule?.description ? ` · ${rule.description}` : ''}</b><span>Reason</span><b>{q.failure_reason}</b>
+        </div>
+        <div className="field"><label htmlFor="accept-remarks">Remarks (required)</label>
+          <textarea id="accept-remarks" autoFocus rows={3} value={remarks} onChange={(e) => setRemarks(e.target.value)} disabled={busy}
+            placeholder="Why is this record acceptable as it is? For example: confirmed with the business, a known exception." /></div>
+        {!ok && remarks.length > 0 && <div className="hint" style={{ color: 'var(--bad)', marginTop: -6 }}>Please write at least a few words.</div>}
+        {rule?.is_active && <div className="suggest-box">
+          <b>Suggestion: deactivate rule {rule.rule_id}?</b>
+          <div className="muted" style={{ margin: '4px 0 8px' }}>If records failing this rule are acceptable, the rule may be too strict. Deactivating it stops the check (it can be activated again on the Rules page).</div>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400 }}>
+            <input type="checkbox" style={{ width: 'auto' }} checked={retire} onChange={(e) => setRetire(e.target.checked)} disabled={busy} /> Also deactivate rule {rule.rule_id}</label>
+        </div>}
+        <div className="modal-actions">
+          <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="btn pri" disabled={!ok || busy} onClick={() => { setBusy(true); void onAccept(remarks.trim(), retire).finally(() => setBusy(false)); }}>
+            {busy ? 'Saving…' : retire ? 'Accept and deactivate rule' : 'Accept record'}</button>
+        </div>
+      </div>
+    </div>
   );
 }

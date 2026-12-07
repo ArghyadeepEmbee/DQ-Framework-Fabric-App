@@ -33,6 +33,10 @@ export type AppFunctionsSchema = {
     input: { target: string; scheduleId: string; enabled: boolean };
     output: { id: string; enabled: boolean; type: string; times: string[]; weekdays: string[]; interval: number; timeZone: string; startDateTime: string; endDateTime: string };
   };
+  saveDailySchedule: {
+    input: { target: string; time: string; enabled: boolean };
+    output: { id: string; enabled: boolean; type: string; times: string[]; weekdays: string[]; interval: number; timeZone: string; startDateTime: string; endDateTime: string };
+  };
   listWorkspaces: {
     input: Record<string, never>;
     output: { id: string; name: string }[];
@@ -50,8 +54,36 @@ export type AppFunctionsSchema = {
     output: { email: string };
   };
   logAudit: {
-    input: { area: string; action: string; target: string; details: string; outcome: string };
-    output: { ok: boolean };
+    input: { area: string; action: string; target: string; details: string; outcome: string; datasetId: string };
+    output: { ok: boolean; alert: string };
+  };
+  getAppSettings: {
+    input: Record<string, never>;
+    output: { auditRetentionDays: number; alertFlowSet: boolean; alertFlowHost: string };
+  };
+  setAuditRetention: {
+    input: { days: number };
+    output: { auditRetentionDays: number };
+  };
+  setAlertFlow: {
+    input: { url: string };
+    output: { alertFlowSet: boolean; alertFlowHost: string };
+  };
+  sendTestAlert: {
+    input: Record<string, never>;
+    output: { result: string };
+  };
+  listDatasetSettings: {
+    input: Record<string, never>;
+    output: { datasetId: string; previousStage: string; dataOwner: string; dataEngineer1: string; dataEngineer2: string; updatedBy: string; updatedAt: string }[];
+  };
+  saveDatasetSettings: {
+    input: { datasetId: string; previousStage: string; dataOwner: string; dataEngineer1: string; dataEngineer2: string };
+    output: { datasetId: string; previousStage: string; dataOwner: string; dataEngineer1: string; dataEngineer2: string; updatedBy: string; updatedAt: string };
+  };
+  listSuggestions: {
+    input: Record<string, never>;
+    output: { datasetId: string; ruleId: string; recordKey: string; previousStage: string; verdict: string; currentValue: string; previousValue: string; suggestion: string; runId: string }[];
   };
   listAudit: {
     input: { days: number };

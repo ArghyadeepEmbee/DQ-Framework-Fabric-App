@@ -278,7 +278,7 @@ export async function saveRuleEdit(r: Rule, action?: string) {
   });
   const isNew = r.rule_id.toUpperCase().startsWith('NEW-');
   void logAudit('Rules', action ?? (isNew ? 'Rule created' : 'Rule edited'), isNew ? `${r.dataset_id} (new rule)` : r.rule_id,
-    `${r.dataset_id} · ${r.check_type}${r.column_name ? ` on ${r.column_name}` : ''} · ${r.severity} · threshold ${r.threshold_pct}% · ${r.is_active ? 'active' : 'inactive'}`);
+    `${r.dataset_id} · ${r.check_type}${r.column_name ? ` on ${r.column_name}` : ''} · ${r.severity} · threshold ${r.threshold_pct}% · ${r.is_active ? 'active' : 'inactive'}`, 'Saved', r.dataset_id);
 }
 export async function saveDatasetEdit(d: Dataset, action?: string) {
   const by = (await currentUser()) || undefined;
@@ -312,13 +312,14 @@ export function currentUser(): Promise<string> {
   me ??= fns().then((f) => f.whoAmI.invoke()).then((r) => r.email).catch(() => { me = null; return ''; });
   return me;
 }
-export type AuditArea = 'Datasets' | 'Rules' | 'Run' | 'Schedule' | 'Quarantine';
+export type AuditArea = 'Datasets' | 'Rules' | 'Run' | 'Schedule' | 'Quarantine' | 'Settings';
 /**
  * Records a user action for the audit log. The server stamps the user and the time. Never throws: a failed audit
  * write is reported in the console and must not undo or block the action itself.
  */
-export async function logAudit(area: AuditArea, action: string, target: string, details = '', outcome = 'Saved') {
-  try { await (await fns()).logAudit.invoke({ area, action, target, details, outcome }); }
+export async function logAudit(area: AuditArea, action: string, target: string, details = '', outcome = 'Saved', datasetId = '') {
+  // datasetId lets the server e-mail that dataset's data owner and data engineers for alerted actions
+  try { await (await fns()).logAudit.invoke({ area, action, target, details, outcome, datasetId }); }
   catch (e) { console.warn('audit log write failed', e); }
 }
 export type AuditEntry = Awaited<ReturnType<typeof listAudit>>[number];
@@ -332,9 +333,25 @@ export const assignRecord = async (workspaceId: string, datasetId: string, ruleI
 
 /** The pipeline whose Fabric schedule the Run & schedule page shows and switches on/off. */
 export const SCHEDULED_PIPELINE = 'pl_dq_orchestrator';
-export const getSchedules = async () => (await fns()).getSchedules.invoke({ target: SCHEDULED_PIPELINE });
-export const setScheduleEnabled = async (scheduleId: string, enabled: boolean) =>
-  (await fns()).setScheduleEnabled.invoke({ target: SCHEDULED_PIPELINE, scheduleId, enabled });
+export const getSchedules = async (target = SCHEDULED_PIPELINE) => (await fns()).getSchedules.invoke({ target });
+export const setScheduleEnabled = async (scheduleId: string, enabled: boolean, target = SCHEDULED_PIPELINE) =>
+  (await fns()).setScheduleEnabled.invoke({ target, scheduleId, enabled });
+/** The audit log cleanup notebook: run now, or daily at a set time. */
+export const AUDIT_CLEANUP = 'nb_dq_audit_cleanup';
+export const saveDailySchedule = async (target: string, time: string, enabled: boolean) => (await fns()).saveDailySchedule.invoke({ target, time, enabled });
+
+// ---------------------------------------------------------------- settings, dataset contacts, previous-stage suggestions
+export type AppSettings = Awaited<ReturnType<typeof getAppSettings>>;
+export const getAppSettings = async () => (await fns()).getAppSettings.invoke();
+export const setAuditRetention = async (days: number) => (await fns()).setAuditRetention.invoke({ days });
+export const setAlertFlow = async (url: string) => (await fns()).setAlertFlow.invoke({ url });
+export const sendTestAlert = async () => (await fns()).sendTestAlert.invoke();
+export type DatasetSetting = Awaited<ReturnType<typeof listDatasetSettings>>[number];
+export const listDatasetSettings = async () => (await fns()).listDatasetSettings.invoke();
+export const saveDatasetSettings = async (s: { datasetId: string; previousStage: string; dataOwner: string; dataEngineer1: string; dataEngineer2: string }) =>
+  (await fns()).saveDatasetSettings.invoke(s);
+export type Suggestion = Awaited<ReturnType<typeof listSuggestions>>[number];
+export const listSuggestions = async () => (await fns()).listSuggestions.invoke();
 export const listWorkspaces = async () => (await fns()).listWorkspaces.invoke();
 export const listLakehouses = async (workspaceId: string) => (await fns()).listLakehouses.invoke({ workspaceId });
 export const listLakehouseTables = async (workspaceId: string, lakehouseId: string) => (await fns()).listLakehouseTables.invoke({ workspaceId, lakehouseId });

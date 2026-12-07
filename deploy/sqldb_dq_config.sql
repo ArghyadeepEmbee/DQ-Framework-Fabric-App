@@ -58,3 +58,33 @@ CREATE TABLE dbo.quarantine_assignment (
 GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_quarantine_assignment_key')
 CREATE INDEX ix_quarantine_assignment_key ON dbo.quarantine_assignment (dataset_id, rule_id, record_key, assignment_id DESC);
+GO
+-- Dataset contacts and lineage (v3): who is alerted for a dataset, and which dataset is its previous stage (source).
+-- Written by the app's server functions; read by them and by the DQ engine (alerts, previous-stage suggestions).
+IF OBJECT_ID('dbo.dataset_setting') IS NULL
+CREATE TABLE dbo.dataset_setting (
+  dataset_id NVARCHAR(100) NOT NULL PRIMARY KEY,
+  previous_stage NVARCHAR(100) NULL,       -- dataset_id of the previous stage (e.g. the Bronze table a Silver table is built from)
+  data_owner NVARCHAR(256) NULL, data_engineer_1 NVARCHAR(256) NULL, data_engineer_2 NVARCHAR(256) NULL,
+  updated_by NVARCHAR(256) NULL, updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME());
+GO
+-- App-wide settings (v3): audit_retention_days (30-365), alert_flow_url (mail flow webhook), ...
+IF OBJECT_ID('dbo.app_setting') IS NULL
+CREATE TABLE dbo.app_setting (
+  setting_key NVARCHAR(60) NOT NULL PRIMARY KEY, setting_value NVARCHAR(2000) NULL,
+  updated_by NVARCHAR(256) NULL, updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME());
+GO
+-- Previous-stage suggestions (v3), written by the DQ engine for the quarantined records of each run. Only the latest run
+-- of a dataset is kept (the quarantine page shows the latest run).
+IF OBJECT_ID('dbo.quarantine_suggestion') IS NULL
+CREATE TABLE dbo.quarantine_suggestion (
+  suggestion_id BIGINT IDENTITY PRIMARY KEY,
+  run_id NVARCHAR(64) NOT NULL, dataset_id NVARCHAR(100) NOT NULL, rule_id NVARCHAR(40) NOT NULL, record_key NVARCHAR(200) NOT NULL,
+  previous_stage NVARCHAR(100) NULL,
+  verdict NVARCHAR(40) NOT NULL,           -- source_issue, changed_in_transformation, source_issue_and_changed, created_at_this_stage, combined_at_this_stage, not_comparable
+  current_value NVARCHAR(400) NULL, previous_value NVARCHAR(400) NULL,
+  suggestion NVARCHAR(1000) NOT NULL,
+  created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME());
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_quarantine_suggestion_key')
+CREATE INDEX ix_quarantine_suggestion_key ON dbo.quarantine_suggestion (dataset_id, rule_id, record_key);

@@ -34,6 +34,8 @@ export function ThemeSwitcher() {
     if (!el) { el = document.createElement('style'); el.id = 'dq-theme'; }
     document.head.appendChild(el); // (re)append so the theme is always the last stylesheet
     el.textContent = THEMES.find((t) => t.file === theme)?.css ?? '';
+    // standard-fabric.css applies only while no theme file is picked
+    document.documentElement.setAttribute('data-dq-theme', THEMES.some((t) => t.file === theme) ? theme : 'standard');
     try { localStorage.setItem(KEY, theme); } catch { /* storage blocked: the choice lasts for this visit only */ }
   }, [theme]);
 

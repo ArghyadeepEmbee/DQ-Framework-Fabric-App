@@ -176,6 +176,133 @@ def rating_for(score, critical_failed):
     return "Good" if score >= 98 else "Needs attention"
 
 # ---------------------------------------------------------------- the engine
+# ---------------------------------------------------------------- config database (sqldb_dq_config): settings, suggestions, alerts
+CFG_SQL_SERVER = "__SQL_SERVER__"
+CFG_SQL_DB = "__SQL_DB__"
+ENGINE_USER = "System (DQ engine)"
+APP_URL = "https://high-petal-f2dfd5f1be-southeastasia.webapp.fabricapps.net"
+
+def cfg_sql():
+    """ODBC connection to the config database with the notebook identity's token."""
+    import struct, pyodbc
+    tok = notebookutils.credentials.getToken("https://database.windows.net/").encode("utf-16-le")
+    return pyodbc.connect(f"Driver={{ODBC Driver 18 for SQL Server}};Server=tcp:{CFG_SQL_SERVER},1433;Database={CFG_SQL_DB};Encrypt=yes;TrustServerCertificate=no",
+                          attrs_before={1256: struct.pack(f"<I{len(tok)}s", len(tok), tok)})
+
+def _cfg_one(conn, sql, *args):
+    cur = conn.cursor(); cur.execute(sql, *args); row = cur.fetchone()
+    return dict(zip([c[0] for c in cur.description], row)) if row else {}
+
+def _audit(conn, area, action, target, details, outcome):
+    conn.cursor().execute("INSERT INTO dbo.audit_log (user_email, area, action, target, details, outcome) VALUES (?, ?, ?, ?, ?, ?)",
+                          ENGINE_USER, area, action[:80], (target or "")[:400], (details or "")[:2000], outcome[:30])
+
+_SHORT = lambda v, n=200: None if v is None else (str(v) if len(str(v)) <= n else str(v)[:n - 1] + "…")
+
+def previous_stage_suggestions(conn, dataset_id, run_id, setting, rules_by_id, q_by_rid, flagged, key_expr, pk, pii):
+    """
+    For every quarantined record of this run: look the record up (by its key) in the dataset's previous stage, apply the
+    same rule there, and write a verdict + plain suggestion to dbo.quarantine_suggestion (only the latest run is kept).
+    Verdicts: source_issue (fails the same way in the previous stage: fix it at the source), changed_in_transformation
+    (passes in the previous stage, value changed on the way), source_issue_and_changed, created_at_this_stage (not in
+    the previous stage), combined_at_this_stage (same value passes there: e.g. duplicates made by a join), not_comparable.
+    """
+    cur = conn.cursor(); cur.fast_executemany = True
+    cur.execute("DELETE FROM dbo.quarantine_suggestion WHERE dataset_id = ?", dataset_id)
+    prev_id = (setting or {}).get("previous_stage") or ""
+    if not prev_id or not q_by_rid: return 0
+    out = []
+    def add(rid, key, verdict, cur_v, prev_v, text): out.append((run_id, dataset_id, rid, (key or "")[:200], prev_id, verdict, _SHORT(cur_v), _SHORT(prev_v), text[:1000]))
+    try:
+        prev_df = read_dataset(get_dataset(prev_id))
+    except Exception as ex:
+        for rid, q in q_by_rid.items():
+            for (k,) in q.select("record_key").distinct().collect():
+                add(rid, k, "not_comparable", None, None, f"The previous stage {prev_id} could not be read ({str(ex)[:120]}), so the record could not be compared.")
+        cur.executemany("INSERT INTO dbo.quarantine_suggestion (run_id, dataset_id, rule_id, record_key, previous_stage, verdict, current_value, previous_value, suggestion) VALUES (?,?,?,?,?,?,?,?,?)", out)
+        return len(out)
+    missing_pk = [c for c in pk if c not in prev_df.columns]
+    prev_key = F.concat_ws("|", *[F.col(c).cast("string") for c in pk]) if pk and not missing_pk else None
+    for rid, q in q_by_rid.items():
+        r = rules_by_id[rid]; ct = r["check_type"]; cols = _cols(r["column_name"]); col = cols[0] if cols else ""
+        keys = q.select("record_key").distinct()
+        if prev_key is None:
+            for (k,) in keys.collect():
+                add(rid, k, "not_comparable", None, None, f"The key column(s) {', '.join(missing_pk) or '(none)'} are not in {prev_id}, so this record cannot be matched to the previous stage.")
+            continue
+        hide = col in pii
+        val = lambda df: (F.sha2(F.col(col).cast("string"), 256) if hide else F.col(col).cast("string")) if col and col in df.columns else F.lit(None).cast("string")
+        cur_vals = (flagged.filter(F.col(f"__f_{rid}")).select(key_expr.alias("record_key"), val(flagged).alias("cur_val"))
+                    .dropDuplicates(["record_key"]))
+        prev_fail = F.lit(None).cast("boolean")
+        if ct in ROW_CHECKS and all(c in prev_df.columns for c in cols):
+            try:
+                expr = ROW_CHECKS[ct](prev_df, r["column_name"], json.loads(r["params_json"] or "{}")); prev_df.select(expr.alias("x")).schema
+                prev_fail = expr
+            except Exception:
+                prev_fail = F.lit(None).cast("boolean")
+        prev = (prev_df.select(prev_key.alias("record_key"), val(prev_df).alias("prev_val"), prev_fail.cast("int").alias("prev_fail"))
+                .groupBy("record_key").agg(F.first("prev_val").alias("prev_val"), F.max("prev_fail").alias("prev_fail"), F.count(F.lit(1)).alias("prev_n")))
+        rows = keys.join(cur_vals, "record_key", "left").join(prev, "record_key", "left").limit(MAX_QUARANTINE_PER_RULE).collect()
+        show = lambda v: "(personal data, hidden)" if hide and v is not None else v
+        txt = lambda v: "empty" if v is None else _SHORT(show(v), 60)
+        col_txt = f"'{col}'" if col else "the record"
+        for x in rows:
+            k, cv, pv, pf, pn = x["record_key"], x["cur_val"], x["prev_val"], x["prev_fail"], x["prev_n"]
+            if col and col not in prev_df.columns:
+                add(rid, k, "not_comparable", show(cv), None, f"Column {col} does not exist in {prev_id}: it is created at this stage. Check the transformation that derives it.")
+            elif pn is None:
+                add(rid, k, "created_at_this_stage", show(cv), None, f"The record is not in the previous stage {prev_id}: it was added (or its key changed) when loading this stage. Check the load into this stage.")
+            elif pf == 1 and (cv == pv):
+                add(rid, k, "source_issue", show(cv), show(pv), f"The same value of {col_txt} already fails this rule in {prev_id}. The problem comes from the source: fix it there (or upstream); this stage only passed it on.")
+            elif pf == 1:
+                add(rid, k, "source_issue_and_changed", show(cv), show(pv), f"It fails in {prev_id} too, and {col_txt} changed on the way (previous: {txt(pv)}). Fix the source first, then review the transformation.")
+            elif pf == 0 and cv != pv:
+                add(rid, k, "changed_in_transformation", show(cv), show(pv), f"In {prev_id} {col_txt} passes this rule (value {txt(pv)}); it was changed between {prev_id} and this stage. Check the transformation into this stage.")
+            elif pf == 0:
+                add(rid, k, "combined_at_this_stage", show(cv), show(pv), f"The same value passes in {prev_id}. The failure comes from how rows were combined at this stage (for example duplicates from a join or an append). Check the load into this stage.")
+            elif cv == pv:
+                add(rid, k, "source_issue", show(cv), show(pv), f"{col_txt.capitalize()} has the same value in {prev_id}, so the problem most likely comes from the source. This rule type cannot be re-checked there automatically.")
+            else:
+                add(rid, k, "changed_in_transformation", show(cv), show(pv), f"{col_txt.capitalize()} differs from {prev_id} (previous: {txt(pv)}): it was changed between the two stages. Check the transformation.")
+    if out:
+        cur.executemany("INSERT INTO dbo.quarantine_suggestion (run_id, dataset_id, rule_id, record_key, previous_stage, verdict, current_value, previous_value, suggestion) VALUES (?,?,?,?,?,?,?,?,?)", out)
+    return len(out)
+
+def alert_run(conn, ds, setting, run_id, status, score, rows):
+    """Records the run in the audit log and, when rules fail, e-mails the dataset's data owner and data engineers through
+    the mail flow set in the app (dbo.app_setting alert_flow_url)."""
+    dataset_id = ds["dataset_id"]
+    failed = [x for x in rows if x["status"] in ("Fail", "Error")]
+    _audit(conn, "Run", "Checks completed", dataset_id, f"{status} · score {score} · {len(failed)} of {len(rows)} rules failing · run {run_id}",
+           "Completed" if status == "Passed" else "Failed" if status in ("Failed", "Error") else status)
+    if not failed: return "no failures"
+    s = setting or {}
+    rcpt = list(dict.fromkeys(e.strip().lower() for e in (s.get("data_owner") or ds.get("owner_email") or "", s.get("data_engineer_1") or "", s.get("data_engineer_2") or "") if e and "@" in e))
+    event = f"Rules failing ({status})"
+    if not rcpt:
+        _audit(conn, "Alerts", f"Alert not sent: {event}", dataset_id, "no data owner or data engineer is set for the dataset", "Skipped"); return "no recipients"
+    url = (_cfg_one(conn, "SELECT setting_value FROM dbo.app_setting WHERE setting_key = 'alert_flow_url'").get("setting_value") or "")
+    if not url:
+        _audit(conn, "Alerts", f"Alert not sent: {event}", dataset_id, f"to {', '.join(rcpt)} · no mail flow is set (Audit log → Settings)", "Skipped"); return "no mail flow"
+    import html as _h, requests
+    lines = "".join(f"<tr><td style='padding:3px 14px 3px 0'>{_h.escape(x['r']['rule_id'])}</td><td style='padding:3px 14px 3px 0'>{_h.escape(x['r']['severity'])}</td>"
+                    f"<td style='padding:3px 14px 3px 0'>{_h.escape(x['r']['description'] or x['r']['check_type'])}</td><td>{x['pass_pct']}% (threshold {x['r']['threshold_pct']}%)</td></tr>"
+                    for x in failed[:30])
+    body = (f"<div style='font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#242424'><h2 style='font-size:18px'>{_h.escape(dataset_id)}: {status}, DQ score {score}</h2>"
+            f"<p>{len(failed)} of {len(rows)} rules are failing in run {run_id}.</p><table style='border-collapse:collapse;font-size:13px'>"
+            f"<tr><th align='left'>Rule</th><th align='left'>Severity</th><th align='left'>Check</th><th align='left'>Pass rate</th></tr>{lines}</table>"
+            f"<p><a href='{APP_URL}'>Open the DQ Console</a> (Results and Quarantine tabs)</p>"
+            f"<p style='color:#8a8a8a;font-size:12px'>You receive this because you are a data owner or data engineer of {_h.escape(dataset_id)}.</p></div>")
+    try:
+        r = requests.post(url, json={"to": ";".join(rcpt), "subject": f"[DQ] {status}: {dataset_id} · {len(failed)} rule(s) failing", "html": body,
+                                     "datasetId": dataset_id, "event": event}, timeout=20)
+        ok = r.status_code < 300
+        _audit(conn, "Alerts", f"Alert e-mail {'sent' if ok else 'failed'}: {event}", dataset_id, f"to {', '.join(rcpt)}" + ("" if ok else f" · HTTP {r.status_code}"), "Completed" if ok else "Failed")
+        return "sent" if ok else "failed"
+    except Exception as ex:
+        _audit(conn, "Alerts", f"Alert e-mail failed: {event}", dataset_id, f"to {', '.join(rcpt)} · {str(ex)[:200]}", "Failed"); return "failed"
+
 def run_dq(dataset_id, pipeline_run_id="manual", load_filter="", as_of_ts=None):
     """Run every active rule of one dataset. Writes dq_run / dq_result / dq_quarantine. Never raises on rule failures
     (the caller decides about the gate); engine errors are recorded as status Error and re-raised."""
@@ -211,6 +338,7 @@ def run_dq(dataset_id, pipeline_run_id="manual", load_filter="", as_of_ts=None):
         total = counts["__n"]
         masked = [(F.sha2(F.col(c).cast("string"), 256).alias(c) if c in pii else F.col(c)) for c in orig_cols]
         key_expr = F.concat_ws("|", *[F.col(c).cast("string") for c in pk]) if pk else F.sha2(F.to_json(F.struct(*orig_cols)), 256)
+        q_by_rid = {}                                 # quarantined rows per rule (for the previous-stage suggestions)
         for r in rules:
             rid = r["rule_id"]
             if rid not in flag_cols: continue
@@ -224,7 +352,7 @@ def run_dq(dataset_id, pipeline_run_id="manual", load_filter="", as_of_ts=None):
                              key_expr.alias("record_key"), F.to_json(F.struct(*masked)).alias("record_json"), F.lit(reason).alias("failure_reason"),
                              F.lit("New").alias("remediation_status"), F.lit(dt.datetime.now()).cast("timestamp").alias("quarantined_at"),
                              F.lit(run_date).cast("date").alias("run_date")).cache())
-                keys = ",".join(x[0] for x in q.select("record_key").limit(20).collect()); quarantine_dfs.append(q)
+                keys = ",".join(x[0] for x in q.select("record_key").limit(20).collect()); quarantine_dfs.append(q); q_by_rid[rid] = q
             results[rid] = dict(r=r, checked=total, failed=failed, pass_pct=pass_pct, metric=None,
                                 status="Pass" if pass_pct >= float(r["threshold_pct"]) else "Fail", keys=keys, err=None)
         # ---- 3. table-level checks
@@ -255,6 +383,23 @@ def run_dq(dataset_id, pipeline_run_id="manual", load_filter="", as_of_ts=None):
         end = dt.datetime.now()
         save_table(spark.createDataFrame([(run_id, pipeline_run_id, dataset_id, load_filter or "", run_date, start, end, status, score, rating,
                                            len(rows), sum(1 for x in rows if x["status"] != "Pass"), ",".join(crit))], SCHEMAS["dq_run"]), "dq_run")
+        # ---- 5. previous-stage suggestions + audit/alert e-mail (config database). Never fails the run: the results are saved.
+        try:
+            conn = cfg_sql()
+            try:
+                setting = _cfg_one(conn, "SELECT * FROM dbo.dataset_setting WHERE dataset_id = ?", dataset_id)
+                try:
+                    n = previous_stage_suggestions(conn, dataset_id, run_id, setting, {r["rule_id"]: r for r in rules}, q_by_rid, flagged, key_expr, pk, pii)
+                    print(f"{dataset_id}: {n} previous-stage suggestions" + (f" (vs {setting.get('previous_stage')})" if setting.get("previous_stage") else " (no previous stage set)"))
+                except Exception as ex:
+                    print(f"{dataset_id}: previous-stage suggestions skipped: {ex}")
+                conn.commit()
+                print(f"{dataset_id}: alert {alert_run(conn, ds, setting, run_id, status, score, rows)}")
+                conn.commit()
+            finally:
+                conn.close()
+        except Exception as ex:
+            print(f"{dataset_id}: suggestions/alerts skipped: {ex}")
         flagged.unpersist()
         return dict(run_id=run_id, dataset_id=dataset_id, load_filter=load_filter, status=status, dq_score=score, rating=rating,
                     critical_failed_rules=crit, rules_total=len(rows), rules_failed=sum(1 for x in rows if x["status"] != "Pass"),
