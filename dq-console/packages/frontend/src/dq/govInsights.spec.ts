@@ -9,10 +9,10 @@ const g: GovSummary = {
     { id: 'w2', name: 'HR', role: 'Viewer', licensing: 'Pro', region: '', items: 1, noDescription: 0, error: '' },
   ],
   items: [
-    { id: 'a', name: 'lh', type: 'Lakehouse', workspaceId: 'w1', hasDescription: false },
-    { id: 'b', name: 'm1', type: 'SemanticModel', workspaceId: 'w1', hasDescription: true },
-    { id: 'c', name: 'r1', type: 'Report', workspaceId: 'w1', hasDescription: false },
-    { id: 'd', name: 'm2', type: 'SemanticModel', workspaceId: 'w2', hasDescription: true },
+    { id: 'a', name: 'lh', type: 'Lakehouse', workspaceId: 'w1', hasDescription: false, tags: [] },
+    { id: 'b', name: 'm1', type: 'SemanticModel', workspaceId: 'w1', hasDescription: true, tags: [] },
+    { id: 'c', name: 'r1', type: 'Report', workspaceId: 'w1', hasDescription: false, tags: [] },
+    { id: 'd', name: 'm2', type: 'SemanticModel', workspaceId: 'w2', hasDescription: true, tags: [] },
   ],
   models: [
     { id: 'b', name: 'm1', workspaceId: 'w1', owner: 'ana@contoso.com', refreshable: true, lastRefresh: '2026-12-07T08:00:00Z', lastStatus: 'Failed', lastError: 'creds', webUrl: '' },
@@ -58,10 +58,10 @@ describe('estate matrix and run health', () => {
 describe('item policy and cleanup', () => {
   const now = Date.parse('2026-12-07T12:00:00Z');
   const h: GovSummary = { ...g, models: g.models.map((m) => (m.id === 'd' ? { ...m, lastRefresh: '2026-08-01T08:00:00Z' } : m)), items: [...g.items,
-    { id: 'e', name: 'lh_sql', type: 'SQLEndpoint', workspaceId: 'w1', hasDescription: false },
-    { id: 'p1', name: 'pl new', type: 'DataPipeline', workspaceId: 'w1', hasDescription: false },
-    { id: 'p2', name: 'pl old', type: 'DataPipeline', workspaceId: 'w2', hasDescription: false },
-    { id: 'p3', name: 'pl broken', type: 'DataPipeline', workspaceId: 'w2', hasDescription: false },
+    { id: 'e', name: 'lh_sql', type: 'SQLEndpoint', workspaceId: 'w1', hasDescription: false, tags: [] },
+    { id: 'p1', name: 'pl new', type: 'DataPipeline', workspaceId: 'w1', hasDescription: false, tags: [] },
+    { id: 'p2', name: 'pl old', type: 'DataPipeline', workspaceId: 'w2', hasDescription: false, tags: [] },
+    { id: 'p3', name: 'pl broken', type: 'DataPipeline', workspaceId: 'w2', hasDescription: false, tags: [] },
   ] };
   const policies = [{ workspaceId: 'w1', allowedTypes: ['Lakehouse', 'SemanticModel', 'DataPipeline'] }];
   it('allows companions of allowed types and flags the rest', () => {

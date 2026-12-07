@@ -3,7 +3,7 @@ import {
   itemAccess, listDataAccessRoles, saveDataAccessRole, setModelAccess, setWorkspaceRole, workspaceAccess,
   type DataRoles, type GovAccess, type GovRun, type GovSummary, type ItemPolicy,
 } from './api';
-import { DeleteDialog, PolicyTab } from './GovControl';
+import { BulkTagBar, DeleteDialog, ItemTagsAndEndorsement, PolicyTab, TagChips, type Endorsement } from './GovControl';
 import { RUN_GROUPS, estateMatrix, runGroup, shade, typeLabel, wsName, wsUrl, type Health, type RunGroup } from './govInsights';
 import { useDq } from './store';
 import { Badge } from './ui';
@@ -122,7 +122,9 @@ export function RunsCard({ data, runs, onOpen }: { data: GovSummary; runs: { run
 const PERM_LABEL: Record<string, string> = { Read: 'Read', Write: 'Write', Reshare: 'Reshare', Explore: 'Build', Execute: 'Execute', ReadAll: 'Read all data', Owner: 'Owner' };
 
 /** Drawer: one workspace's items (with last run or refresh) and who has access, down to a single item. */
-export function WorkspaceDrawer({ data, wsId, runs, policy, onChanged }: { data: GovSummary; wsId: string; runs: GovRun[] | null; policy: ItemPolicy | undefined; onChanged: () => void }) {
+export function WorkspaceDrawer({ data, wsId, runs, policy, endorsed, isAdminView, onChanged }: {
+  data: GovSummary; wsId: string; runs: GovRun[] | null; policy: ItemPolicy | undefined; endorsed: Endorsement[]; isAdminView: boolean; onChanged: () => void;
+}) {
   const d = useDq();
   const ws = data.workspaces.find((w) => w.id === wsId)!;
   const [tab, setTab] = useState<'items' | 'access' | 'policy'>('items');
@@ -135,7 +137,9 @@ export function WorkspaceDrawer({ data, wsId, runs, policy, onChanged }: { data:
   const [acc, setAcc] = useState<{ data: GovAccess | null; err: string } | null>(null);
   const [iacc, setIacc] = useState<{ id: string; data: Awaited<ReturnType<typeof itemAccess>> | null; err: string } | null>(null);
 
-  const items = data.items.filter((i) => i.workspaceId === wsId);
+  const [tagOv, setTagOv] = useState<Map<string, { id: string; name: string }[]>>(new Map());
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const items = data.items.filter((i) => i.workspaceId === wsId).map((i) => (tagOv.has(i.id) ? { ...i, tags: tagOv.get(i.id)! } : i));
   const types = [...new Set(items.map((i) => i.type))].sort();
   const runOf = useMemo(() => new Map((runs ?? []).map((r) => [r.itemId, r])), [runs]);
   const modelOf = useMemo(() => new Map(data.models.map((m) => [m.id, m])), [data]);
@@ -186,6 +190,8 @@ export function WorkspaceDrawer({ data, wsId, runs, policy, onChanged }: { data:
           </>}
           {item.type === 'Lakehouse' && <OneLakeRoles wsId={wsId} lakehouseId={item.id} acc={acc?.data ?? null} />}
           {iacc?.data?.source === 'workspace' && <WsAccess wsId={wsId} acc={acc} onChanged={() => setAcc(null)} />}
+          <ItemTagsAndEndorsement item={item} canEdit={canDelete} endorsed={endorsed.find((e) => e.id === item.id)} isAdminView={isAdminView}
+            onChanged={(tags) => setTagOv((m) => new Map(m).set(item.id, tags))} />
         </> : <>
           <div className="gov-seg" role="tablist">
             <button role="tab" aria-selected={tab === 'items'} className={tab === 'items' ? 'on' : ''} onClick={() => setTab('items')}>Items ({items.length})</button>
@@ -199,13 +205,17 @@ export function WorkspaceDrawer({ data, wsId, runs, policy, onChanged }: { data:
               <input type="search" placeholder="Filter items" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter items" />
               <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Item type"><option value="">All types</option>{types.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}</select>
             </div>
-            <table><thead><tr><th>Item</th><th>Type</th><th>Last run / refresh</th><th /></tr></thead><tbody>
+            {sel.size > 0 && <BulkTagBar items={items.filter((i) => sel.has(i.id))} onClear={() => setSel(new Set())}
+              onDone={(changed) => setTagOv((m) => { const n = new Map(m); changed.forEach((v, k) => n.set(k, v)); return n; })} />}
+            <table><thead><tr>{canDelete && <th style={{ width: 28 }}><input type="checkbox" className="gov-pick" aria-label="Select all shown items" checked={shown.length > 0 && shown.every((i) => sel.has(i.id))}
+              onChange={(e) => setSel(e.target.checked ? new Set(shown.map((i) => i.id)) : new Set())} /></th>}<th>Item</th><th>Type</th><th>Last run / refresh</th><th /></tr></thead><tbody>
               {shown.map((i) => <tr key={i.id}>
-                <td><b>{i.name}</b>{!i.hasDescription && <div className="muted" style={{ fontSize: 12 }}>No description</div>}</td>
+                {canDelete && <td><input type="checkbox" className="gov-pick" aria-label={`Select ${i.name}`} checked={sel.has(i.id)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(i.id)) n.delete(i.id); else n.add(i.id); return n; })} /></td>}
+                <td><b>{i.name}</b>{!i.hasDescription && <div className="muted" style={{ fontSize: 12 }}>No description</div>}<TagChips tags={i.tags} />{endorsed.some((e) => e.id === i.id) && <> <Badge cls="Passed">{endorsed.find((e) => e.id === i.id)!.endorsement}</Badge></>}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>{typeLabel(i.type)}</td><td>{status(i)}</td>
-                <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}><button className="btn sm" onClick={() => setItem(i)}>Access</button>
+                <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}><button className="btn sm" onClick={() => setItem(i)}>Details</button>
                   {canDelete && <> <button className="btn sm danger" onClick={() => setDel(i)} aria-label={`Delete ${i.name}`}>Delete</button></>}</td></tr>)}
-              {!shown.length && <tr><td colSpan={4} className="empty">No items match.</td></tr>}
+              {!shown.length && <tr><td colSpan={5} className="empty">No items match.</td></tr>}
             </tbody></table>
           </> : <WsAccess wsId={wsId} acc={acc} onChanged={() => setAcc(null)} />}
         </>}

@@ -516,7 +516,7 @@ async function fabricAll<T>(ctx: Ctx, path: string, key = 'value'): Promise<T[]>
 }
 
 type GovWorkspace = { id: string; name: string; role: string; licensing: string; region: string; items: number; noDescription: number; error: string };
-type GovItem = { id: string; name: string; type: string; workspaceId: string; hasDescription: boolean };
+type GovItem = { id: string; name: string; type: string; workspaceId: string; hasDescription: boolean; tags: { id: string; name: string }[] };
 type GovModel = { id: string; name: string; workspaceId: string; owner: string; refreshable: boolean; lastRefresh: string; lastStatus: string; lastError: string; webUrl: string };
 type GovSummary = { generatedAt: string; viewer: string; tokenUser: string; tokenIsUser: boolean; workspaces: GovWorkspace[]; items: GovItem[]; models: GovModel[]; truncated: boolean };
 const govCache = new Map<string, { at: number; data: GovSummary }>();
@@ -548,8 +548,9 @@ async function loadSummary(ctx: Ctx, refresh: boolean): Promise<GovSummary> {
     const workspaces = await pool(scope, 6, async (w): Promise<GovWorkspace> => {
       const base: GovWorkspace = { id: w.id, name: w.displayName, role: roleOf.get(w.id) ?? '', licensing: w.licensingInfo?.licensingMode ?? '', region: w.capacityRegion ?? '', items: 0, noDescription: 0, error: '' };
       try {
-        const its = await fabricAll<{ id: string; displayName: string; type: string; description?: string }>(ctx, `/workspaces/${w.id}/items`);
-        for (const it of its) items.push({ id: it.id, name: it.displayName, type: it.type, workspaceId: w.id, hasDescription: !!(it.description ?? '').trim() });
+        const its = await fabricAll<{ id: string; displayName: string; type: string; description?: string; tags?: { id: string; displayName?: string }[] }>(ctx, `/workspaces/${w.id}/items`);
+        for (const it of its) items.push({ id: it.id, name: it.displayName, type: it.type, workspaceId: w.id, hasDescription: !!(it.description ?? '').trim(),
+          tags: (it.tags ?? []).map((t) => ({ id: t.id, name: t.displayName ?? '' })) });
         base.items = its.length; base.noDescription = its.filter((x) => !(x.description ?? '').trim()).length;
         if (its.some((x) => x.type === 'SemanticModel')) {
           const r = await pbi(ctx, `/groups/${w.id}/datasets`);
@@ -848,6 +849,73 @@ udf.func(
   [],
 );
 
+// ---------------------------------------------------------------- tags (created by Fabric administrators, applied by item editors)
+type GovTag = { id: string; name: string; scope: string };
+/** The tags defined in the tenant (and domains) that the caller can apply. */
+udf.func(
+  'listTags',
+  async (ctx: Ctx): Promise<GovTag[]> => {
+    type T = { id: string; displayName: string; scope?: { type?: string; domainId?: string } };
+    const all = await fabricAll<T>(ctx, '/tags');
+    return all.map((t) => ({ id: t.id, name: t.displayName, scope: t.scope?.type === 'Domain' ? 'Domain' : 'Tenant' })).sort((a, b) => a.name.localeCompare(b.name));
+  },
+  [],
+);
+
+/** Creates tenant tags (Fabric administrators). Up to 20 names at a time. Audited. */
+udf.func(
+  'createTags',
+  async (names: string[], ctx: Ctx): Promise<{ ok: boolean; message: string }> => {
+    const clean = [...new Set((names ?? []).map((n) => String(n).trim()).filter(Boolean))];
+    if (!clean.length || clean.length > 20) throw new Error('Give 1 to 20 tag names');
+    if (clean.some((n) => n.length > 40)) throw new Error('Tag names can have at most 40 characters');
+    const res = await fabric(ctx, '/admin/tags/bulkCreateTags', { method: 'POST', body: JSON.stringify({ createTagsRequest: clean.map((displayName) => ({ displayName })) }) });
+    const ok = res.ok;
+    const msg = ok ? '' : res.status === 401 || res.status === 403 ? 'Only Fabric administrators can create tags.' : await failText(res);
+    await audit(ctx, 'Governance', `Create tags (${clean.length})`, clean.join(', '), msg, ok ? 'Completed' : 'Failed');
+    return { ok, message: ok ? `Created ${clean.length} tag${clean.length === 1 ? '' : 's'}: ${clean.join(', ')}.` : msg };
+  },
+  [],
+);
+
+/** Deletes a tenant tag everywhere it is applied (Fabric administrators). Audited. */
+udf.func(
+  'deleteTag',
+  async (tagId: string, tagName: string, ctx: Ctx): Promise<{ ok: boolean; message: string }> => {
+    assertGuid(tagId);
+    const res = await fabric(ctx, `/admin/tags/${tagId}`, { method: 'DELETE' });
+    const ok = res.ok;
+    const msg = ok ? '' : res.status === 401 || res.status === 403 ? 'Only Fabric administrators can delete tags.' : await failText(res);
+    await audit(ctx, 'Governance', 'Tag deleted', clip(tagName || tagId, 100), msg, ok ? 'Completed' : 'Failed');
+    return { ok, message: ok ? `Tag ${tagName} deleted (removed from every item).` : msg };
+  },
+  [],
+);
+
+/** Applies and removes tags on one item (needs write permission on the item; at most 10 tags per item). Audited. */
+udf.func(
+  'setItemTags',
+  async (workspaceId: string, itemId: string, add: string[], remove: string[], ctx: Ctx): Promise<{ ok: boolean; message: string }> => {
+    assertGuid(workspaceId, itemId);
+    const a = [...new Set((add ?? []).map(String))]; const r = [...new Set((remove ?? []).map(String))];
+    assertGuid(...a, ...r);
+    if (!a.length && !r.length) return { ok: true, message: 'No change.' };
+    const it = await fabric(ctx, `/workspaces/${workspaceId}/items/${itemId}`);
+    const item = it.ok ? ((await it.json()) as { displayName?: string; tags?: { id: string }[] }) : {};
+    if (((item.tags ?? []).length - r.length + a.length) > 10) return { ok: false, message: 'An item can have at most 10 tags.' };
+    const names = new Map((await fabricAll<{ id: string; displayName: string }>(ctx, '/tags')).map((t) => [t.id, t.displayName]));
+    const errs: string[] = [];
+    if (r.length) { const res = await fabric(ctx, `/workspaces/${workspaceId}/items/${itemId}/unapplyTags`, { method: 'POST', body: JSON.stringify({ tags: r }) }); if (!res.ok) errs.push(`remove: ${await failText(res)}`); }
+    if (a.length) { const res = await fabric(ctx, `/workspaces/${workspaceId}/items/${itemId}/applyTags`, { method: 'POST', body: JSON.stringify({ tags: a }) }); if (!res.ok) errs.push(`apply: ${await failText(res)}`); }
+    const ok = !errs.length;
+    const detail = [a.length ? `added ${a.map((x) => names.get(x) ?? x).join(', ')}` : '', r.length ? `removed ${r.map((x) => names.get(x) ?? x).join(', ')}` : ''].filter(Boolean).join(' · ');
+    await audit(ctx, 'Governance', 'Item tags changed', clip(item.displayName ?? itemId, 200), ok ? detail : `${detail} · ${errs.join(' · ')}`, ok ? 'Completed' : 'Failed');
+    if (ok) govCache.delete(callerEmail(ctx));
+    return { ok, message: ok ? `Tags updated on ${item.displayName ?? 'the item'}: ${detail}.` : `Fabric refused (${errs.join('; ')}).` };
+  },
+  [],
+);
+
 // ---------------------------------------------------------------- OneLake data access roles (lakehouse "Manage OneLake security")
 type RawRole = { name: string; decisionRules?: { effect?: string; permission?: { attributeName: string; attributeValueIncludedIn: string[] }[] }[];
   members?: { microsoftEntraMembers?: { tenantId: string; objectId: string; objectType?: string }[]; fabricItemMembers?: { itemAccess: string[]; sourcePath: string }[] } } & Record<string, unknown>;
@@ -969,6 +1037,7 @@ type GovAdmin = {
   byType: { type: string; items: number; labeled: number; endorsed: number }[];
   unlabeledTop: { workspace: string; items: number; unlabeled: number }[];
   domains: { id: string; name: string }[];
+  endorsed: { id: string; endorsement: string; certifiedBy: string }[];
 };
 const adminCache = new Map<string, { at: number; data: GovAdmin }>();
 const ADMIN_SCAN_LIMIT = 500;
@@ -985,13 +1054,13 @@ udf.func(
     const hit = adminCache.get(viewer);
     if (!refresh && hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.data;
     const empty: GovAdmin = { isAdmin: false, reason: '', generatedAt: new Date().toISOString(), workspacesScanned: 0, workspacesTotal: 0, items: 0, labeled: 0,
-      certified: 0, promoted: 0, withDescription: 0, byType: [], unlabeledTop: [], domains: [] };
+      certified: 0, promoted: 0, withDescription: 0, byType: [], unlabeledTop: [], domains: [], endorsed: [] };
     const mod = await pbi(ctx, '/admin/workspaces/modified?excludePersonalWorkspaces=true&excludeInActiveWorkspaces=true');
     if (mod.status === 401 || mod.status === 403) return { ...empty, reason: 'You are not a Fabric administrator, so the tenant-wide view is not available.' };
     if (!mod.ok) return { ...empty, reason: `The admin API refused the request: HTTP ${mod.status}` };
     const ids = ((await mod.json()) as { id: string }[]).map((x) => x.id);
     const scanIds = ids.slice(0, ADMIN_SCAN_LIMIT);
-    type Art = { id?: string; name?: string; description?: string; sensitivityLabel?: { labelId?: string }; endorsementDetails?: { endorsement?: string } };
+    type Art = { id?: string; name?: string; description?: string; sensitivityLabel?: { labelId?: string }; endorsementDetails?: { endorsement?: string; certifiedBy?: string } };
     type ScanWs = { id: string; name?: string } & Record<string, unknown>;
     const scanned: ScanWs[] = [];
     for (let i = 0; i < scanIds.length; i += 100) {
@@ -1011,6 +1080,7 @@ udf.func(
     }
     const byType = new Map<string, { type: string; items: number; labeled: number; endorsed: number }>();
     let items = 0, labeled = 0, certified = 0, promoted = 0, withDescription = 0;
+    const endorsed: GovAdmin['endorsed'] = [];
     const perWs: { workspace: string; items: number; unlabeled: number }[] = [];
     for (const w of scanned) {
       let wi = 0, wu = 0;
@@ -1025,6 +1095,7 @@ udf.func(
           byType.set(type, t);
           items++; wi++; if (lab) labeled++; else wu++;
           if (end === 'Certified') certified++; else if (end === 'Promoted') promoted++;
+          if (end && end !== 'None') endorsed.push({ id: a.id, endorsement: end, certifiedBy: a.endorsementDetails?.certifiedBy ?? '' });
           if ((a.description ?? '').trim()) withDescription++;
         }
       }
@@ -1037,7 +1108,7 @@ udf.func(
     } catch { domains = []; }
     const data: GovAdmin = { isAdmin: true, reason: ids.length > ADMIN_SCAN_LIMIT ? `Scanned the first ${ADMIN_SCAN_LIMIT} of ${ids.length} workspaces.` : '',
       generatedAt: new Date().toISOString(), workspacesScanned: scanned.length, workspacesTotal: ids.length, items, labeled, certified, promoted, withDescription,
-      byType: [...byType.values()].sort((a, b) => b.items - a.items), unlabeledTop: perWs.filter((x) => x.unlabeled).sort((a, b) => b.unlabeled - a.unlabeled).slice(0, 10), domains };
+      byType: [...byType.values()].sort((a, b) => b.items - a.items), unlabeledTop: perWs.filter((x) => x.unlabeled).sort((a, b) => b.unlabeled - a.unlabeled).slice(0, 10), domains, endorsed };
     adminCache.set(viewer, { at: Date.now(), data });
     await audit(ctx, 'Settings', 'Tenant governance scan', 'admin scanner', `${scanned.length} workspaces, ${items} items`, 'Completed');
     return data;

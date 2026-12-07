@@ -3,7 +3,7 @@ import {
   currentUser, governanceAdmin, governanceRuns, governanceSummary, listAssignments, listDatasetSettings, listItemPolicies,
   type Assignment, type DatasetSetting, type GovAdmin, type GovRuns, type GovSummary, type ItemPolicy,
 } from './api';
-import { CleanupCard, TenantSettingsCard } from './GovControl';
+import { CleanupCard, TagsCard, TenantSettingsCard } from './GovControl';
 import { EstateMap, RunsCard, WorkspaceDrawer } from './GovEstate';
 import { FABRIC_URL, STALE_DAYS, insights, policyViolations, runGroup, runHealth, typeLabel, wsName, wsUrl } from './govInsights';
 import { useDq } from './store';
@@ -96,7 +96,7 @@ export function GovernanceView() {
   const health = runs ? runHealth(runs.runs) : null;
   const reload = () => setAttempt((a) => a + 1);
   const openWs = (id: string) => d.openDrawer(<WorkspaceDrawer key={id} data={data} wsId={id} runs={runs?.runs ?? null}
-    policy={policies.find((p) => p.workspaceId === id)} onChanged={() => setPolKey((k) => k + 1)} />);
+    policy={policies.find((p) => p.workspaceId === id)} endorsed={adminData?.endorsed ?? []} isAdminView={!!adminData?.isAdmin} onChanged={() => setPolKey((k) => k + 1)} />);
   const failedRuns = runs ? runs.runs.filter((r) => runGroup(r.status) === 'failed') : [];
   const itemName = (id: string) => data.items.find((i) => i.id === id)?.name ?? id;
   const violations = policyViolations(data, policies);
@@ -165,6 +165,7 @@ export function GovernanceView() {
       <EstateMap data={data} runs={runs?.runs ?? null} onOpen={openWs} />
       <RunsCard data={data} runs={runs} onOpen={openWs} />
       <CleanupCard data={data} runs={runs?.runs ?? null} policies={policies} onChanged={reload} />
+      <TagsCard data={data} endorsed={adminData?.endorsed ?? []} isAdminView={!!adminData?.isAdmin} />
 
       <div className="card" style={{ padding: 0, marginTop: 16 }}>
         <div className="gov-cardhead"><h3>Workspaces</h3><input type="search" placeholder="Filter workspaces" value={wsFilter} onChange={(e) => setWsFilter(e.target.value)} aria-label="Filter workspaces" /></div>

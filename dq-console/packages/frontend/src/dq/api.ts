@@ -372,7 +372,12 @@ export const deleteItem = async (workspaceId: string, itemId: string, confirmNam
 export type TenantSettings = Awaited<ReturnType<typeof listTenantSettings>>;
 export const listTenantSettings = async () => (await fns()).listTenantSettings.invoke();
 export const updateTenantSetting = async (settingName: string, enabled: boolean) => (await fns()).updateTenantSetting.invoke({ settingName, enabled });
-export type DataRoles =Awaited<ReturnType<typeof listDataAccessRoles>>;
+export type GovTag = Awaited<ReturnType<typeof listTags>>[number];
+export const listTags = async () => (await fns()).listTags.invoke();
+export const createTags = async (names: string[]) => (await fns()).createTags.invoke({ names });
+export const deleteTag = async (tagId: string, tagName: string) => (await fns()).deleteTag.invoke({ tagId, tagName });
+export const setItemTags = async (workspaceId: string, itemId: string, add: string[], remove: string[]) => (await fns()).setItemTags.invoke({ workspaceId, itemId, add, remove });
+export type DataRoles = Awaited<ReturnType<typeof listDataAccessRoles>>;
 export const listDataAccessRoles = async (workspaceId: string, lakehouseId: string) => (await fns()).listDataAccessRoles.invoke({ workspaceId, lakehouseId });
 export const saveDataAccessRole = async (workspaceId: string, lakehouseId: string, originalName: string, name: string, paths: string[], memberIds: string[], remove: boolean) =>
   (await fns()).saveDataAccessRole.invoke({ workspaceId, lakehouseId, originalName, name, paths, memberIds, remove });

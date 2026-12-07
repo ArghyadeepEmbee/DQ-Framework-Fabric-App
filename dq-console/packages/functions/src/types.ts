@@ -75,7 +75,7 @@ export type AppFunctionsSchema = {
   };
   governanceSummary: {
     input: { refresh: boolean };
-    output: { generatedAt: string; viewer: string; tokenUser: string; tokenIsUser: boolean; workspaces: { id: string; name: string; role: string; licensing: string; region: string; items: number; noDescription: number; error: string }[]; items: { id: string; name: string; type: string; workspaceId: string; hasDescription: boolean }[]; models: { id: string; name: string; workspaceId: string; owner: string; refreshable: boolean; lastRefresh: string; lastStatus: string; lastError: string; webUrl: string }[]; truncated: boolean };
+    output: { generatedAt: string; viewer: string; tokenUser: string; tokenIsUser: boolean; workspaces: { id: string; name: string; role: string; licensing: string; region: string; items: number; noDescription: number; error: string }[]; items: { id: string; name: string; type: string; workspaceId: string; hasDescription: boolean; tags: { id: string; name: string }[] }[]; models: { id: string; name: string; workspaceId: string; owner: string; refreshable: boolean; lastRefresh: string; lastStatus: string; lastError: string; webUrl: string }[]; truncated: boolean };
   };
   governanceRuns: {
     input: { refresh: boolean };
@@ -117,6 +117,22 @@ export type AppFunctionsSchema = {
     input: { settingName: string; enabled: boolean };
     output: { ok: boolean; message: string };
   };
+  listTags: {
+    input: Record<string, never>;
+    output: { id: string; name: string; scope: string }[];
+  };
+  createTags: {
+    input: { names: string[] };
+    output: { ok: boolean; message: string };
+  };
+  deleteTag: {
+    input: { tagId: string; tagName: string };
+    output: { ok: boolean; message: string };
+  };
+  setItemTags: {
+    input: { workspaceId: string; itemId: string; add: string[]; remove: string[] };
+    output: { ok: boolean; message: string };
+  };
   listDataAccessRoles: {
     input: { workspaceId: string; lakehouseId: string };
     output: { enabled: boolean; error: string; roles: { name: string; paths: string[]; actions: string[]; members: string[]; itemMembers: string[] }[]; paths: string[] };
@@ -131,7 +147,7 @@ export type AppFunctionsSchema = {
   };
   governanceAdmin: {
     input: { refresh: boolean };
-    output: { isAdmin: boolean; reason: string; generatedAt: string; workspacesScanned: number; workspacesTotal: number; items: number; labeled: number; certified: number; promoted: number; withDescription: number; byType: { type: string; items: number; labeled: number; endorsed: number }[]; unlabeledTop: { workspace: string; items: number; unlabeled: number }[]; domains: { id: string; name: string }[] };
+    output: { isAdmin: boolean; reason: string; generatedAt: string; workspacesScanned: number; workspacesTotal: number; items: number; labeled: number; certified: number; promoted: number; withDescription: number; byType: { type: string; items: number; labeled: number; endorsed: number }[]; unlabeledTop: { workspace: string; items: number; unlabeled: number }[]; domains: { id: string; name: string }[]; endorsed: { id: string; endorsement: string; certifiedBy: string }[] };
   };
   listSuggestions: {
     input: Record<string, never>;
