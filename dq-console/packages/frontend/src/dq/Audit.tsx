@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  AUDIT_CLEANUP, getAppSettings, getSchedules, listAudit, loadConfigLog, runWithRetry, saveDailySchedule, sendTestAlert, setAlertFlow,
+  AUDIT_CLEANUP, getAppSettings, getSchedules, listAudit, loadConfigLog, runWithRetry, saveDailySchedule,
   setAuditRetention, type AppSettings, type AuditEntry, type ConfigLogRow,
 } from './api';
 import { auditCsv, filterAudit, mergeAudit, SYNC_USER } from './auditLog';
@@ -95,7 +95,7 @@ export function AuditView() {
 type Sched = Awaited<ReturnType<typeof getSchedules>>[number];
 const RETENTION_PICKS = [30, 90, 180, 365];
 
-/** Audit retention (30-365 days), the cleanup notebook (run now / daily schedule) and the alert mail flow. */
+/** Audit retention (30-365 days) and the cleanup notebook (run now / daily schedule). Alert e-mails: gear at the top right. */
 function AuditSettings({ onChanged }: { onChanged: () => void }) {
   const d = useDq();
   const [s, setS] = useState<AppSettings | null>(null);
@@ -104,7 +104,6 @@ function AuditSettings({ onChanged }: { onChanged: () => void }) {
   const [sched, setSched] = useState<Sched | null | undefined>(undefined);   // undefined = loading, null = none yet
   const [time, setTime] = useState('02:00');
   const [schedOn, setSchedOn] = useState(true);
-  const [url, setUrl] = useState('');
   const [busy, setBusy] = useState('');
   const [note, setNote] = useState('');
 
@@ -129,7 +128,7 @@ function AuditSettings({ onChanged }: { onChanged: () => void }) {
 
   return (
     <>
-      <header><h2>Audit log and alert settings</h2><button className="x" onClick={d.closeDrawer}>×</button></header>
+      <header><h2>Audit log settings</h2><button className="x" onClick={d.closeDrawer}>×</button></header>
       <div className="body">
         {err && <ErrorCard error={`Could not read the settings: ${err}`} />}
         {!s && !err && <Loading what="settings" />}
@@ -163,27 +162,6 @@ function AuditSettings({ onChanged }: { onChanged: () => void }) {
           <button className="btn pri" disabled={!!busy || !/^\d\d:\d\d$/.test(time)}
             onClick={() => void act('Save schedule', async () => { const r = await saveDailySchedule(AUDIT_CLEANUP, time, schedOn); setSched(r); return `Cleanup scheduled daily at ${time}, ${schedOn ? 'on' : 'off'}.`; })}>
             {busy === 'Save schedule' ? 'Saving…' : 'Save schedule'}</button>
-
-          <h3 className="set-h">Alert e-mails</h3>
-          <p className="muted" style={{ margin: '0 0 10px', fontSize: 13 }}>
-            Data owners and data engineers get e-mails through a mail flow: {s.alertFlowSet ? <b>set ({s.alertFlowHost})</b> : <b style={{ color: 'var(--bad)' }}>not set, so no e-mails are sent yet</b>}.</p>
-          <div className="field"><label>Mail flow URL (Power Automate "When an HTTP request is received")</label>
-            <input type="password" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={s.alertFlowSet ? 'Paste a new URL to replace the saved one' : 'https://…'} disabled={!!busy} /></div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button className="btn pri" disabled={!url.trim() || !!busy}
-              onClick={() => void act('Save mail flow', async () => { const r = await setAlertFlow(url.trim()); setS({ ...s, ...r }); setUrl(''); return 'Mail flow saved.'; })}>Save mail flow</button>
-            <button className="btn" disabled={!s.alertFlowSet || !!busy}
-              onClick={() => void act('Send test', async () => { const r = await sendTestAlert(); return r.result === 'sent' ? 'Test e-mail sent to you. Check your inbox.' : `Test e-mail ${r.result}.`; })}>Send test e-mail to me</button>
-            {s.alertFlowSet && <button className="btn" disabled={!!busy}
-              onClick={() => void act('Remove mail flow', async () => { const r = await setAlertFlow(''); setS({ ...s, ...r }); return 'Mail flow removed: alerts are no longer e-mailed.'; })}>Remove</button>}
-          </div>
-          <details style={{ marginTop: 12, fontSize: 13 }}><summary style={{ cursor: 'pointer' }}>How to create the mail flow (5 minutes)</summary>
-            <ol style={{ paddingLeft: 18, lineHeight: 1.6 }}>
-              <li>In Power Automate, create an <b>Instant cloud flow</b> with the trigger <b>When an HTTP request is received</b>. Set who can trigger it to <b>Anyone</b>.</li>
-              <li>Request body JSON schema: <code className="mono">{'{"type":"object","properties":{"to":{"type":"string"},"subject":{"type":"string"},"html":{"type":"string"}}}'}</code></li>
-              <li>Add <b>Office 365 Outlook → Send an email (V2)</b>: To = <code>to</code>, Subject = <code>subject</code>, Body = <code>html</code>. Use a shared mailbox account if possible.</li>
-              <li>Save, copy the trigger's HTTP URL, paste it above, then press <b>Send test e-mail to me</b>.</li>
-            </ol></details>
         </>}
         {note && <div className="banner" role="status" style={{ marginTop: 14 }}>{note}</div>}
       </div>
