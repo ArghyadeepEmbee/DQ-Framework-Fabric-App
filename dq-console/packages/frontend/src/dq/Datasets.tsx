@@ -53,7 +53,7 @@ export function DatasetsView({ onOpenResults }: { onOpenResults: (id: string) =>
   const activate = async (x: Dataset) => {
     if (!split(x.primary_key).length) { d.toast('Set a primary key first: open Edit, choose the key on the Profile step, and save as active.', 7000); return; }
     mark([x.dataset_id], 'Activating…');
-    try { await saveDatasetEdit({ ...x, is_active: true }); await applyEditsNow(d.toast, d.reload); }
+    try { await saveDatasetEdit({ ...x, is_active: true }, 'Dataset activated'); await applyEditsNow(d.toast, d.reload); }
     finally { mark([x.dataset_id], null); }
   };
   /** Checks of every chosen active dataset in ONE job; the rows show "Checking…" until it ends. */
@@ -160,7 +160,7 @@ function BulkDrawer({ kind, list, onQueued, onDone }: { kind: 'retire' | 'delete
       // every request is saved first (seconds), then ONE sync applies them all
       for (const [i, x] of list.entries()) {
         setBusy(`Saving ${i + 1} of ${list.length}…`);
-        if (del) await requestDatasetDelete(x); else await saveDatasetEdit({ ...x, is_active: false });
+        if (del) await requestDatasetDelete(x); else await saveDatasetEdit({ ...x, is_active: false }, 'Dataset retired');
         done.push(x.dataset_id);
       }
     } catch (e) {
@@ -337,7 +337,7 @@ function DatasetWizard({ edit }: { edit?: Dataset }) {
       const edits = planRuleEdits(datasetId, savedRules, picks, lib, ctx, ruleIdMaker(table, d.rules.map((r) => r.rule_id)));
       if (!dsChanged && !edits.length) { d.toast('Nothing changed.'); d.closeDrawer(); return; }
       setMsg('Saving …');
-      if (dsChanged) await saveDatasetEdit(row);
+      if (dsChanged) await saveDatasetEdit(row, isEdit ? 'Dataset edited' : 'Dataset onboarded');
       for (const r of edits) await saveRuleEdit(r);
       d.hideNow([datasetId], false);            // onboarding again after a delete in this session: show it
       d.closeDrawer();

@@ -45,4 +45,28 @@ export type AppFunctionsSchema = {
     input: { workspaceId: string; lakehouseId: string };
     output: { schema: string; table: string }[];
   };
+  whoAmI: {
+    input: Record<string, never>;
+    output: { email: string };
+  };
+  logAudit: {
+    input: { area: string; action: string; target: string; details: string; outcome: string };
+    output: { ok: boolean };
+  };
+  listAudit: {
+    input: { days: number };
+    output: { id: number; at: string; user: string; area: string; action: string; target: string; details: string; outcome: string }[];
+  };
+  listAccessMembers: {
+    input: { workspaceId: string };
+    output: { members: { email: string; name: string; role: string }[]; groupsNotListed: number };
+  };
+  listAssignments: {
+    input: Record<string, never>;
+    output: { datasetId: string; ruleId: string; recordKey: string; assignedTo: string; assignedToName: string; assignedBy: string; assignedAt: string }[];
+  };
+  assignRecord: {
+    input: { workspaceId: string; datasetId: string; ruleId: string; recordKey: string; assignee: string };
+    output: { datasetId: string; ruleId: string; recordKey: string; assignedTo: string; assignedToName: string; assignedBy: string; assignedAt: string };
+  };
 };

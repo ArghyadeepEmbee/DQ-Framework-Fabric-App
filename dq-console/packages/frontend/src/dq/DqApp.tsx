@@ -11,8 +11,9 @@ import { RulesView } from './Rules';
 import { DatasetsView } from './Datasets';
 import { QuarantineView } from './Quarantine';
 import { RunView } from './Run';
+import { AuditView } from './Audit';
 
-const VIEWS: [string, string][] = [['overview', 'Overview'], ['datasets', 'Datasets'], ['rules', 'Rules'], ['run', 'Run & schedule'], ['results', 'Results'], ['quarantine', 'Quarantine']];
+const VIEWS: [string, string][] = [['overview', 'Overview'], ['datasets', 'Datasets'], ['rules', 'Rules'], ['run', 'Run & schedule'], ['results', 'Results'], ['quarantine', 'Quarantine'], ['audit', 'Audit log']];
 
 export const act = (name: string, detail?: unknown) => window.dispatchEvent(new CustomEvent('dq-act', { detail: { name, detail } }));
 
@@ -107,6 +108,7 @@ export function DqApp() {
             {view === 'run' && <RunView />}
             {view === 'results' && <ResultsView dsId={resultsDs} setDsId={setResultsDs} selRule={selRule} setSelRule={setSelRule} onOpenQuarantine={() => go('quarantine')} />}
             {view === 'quarantine' && <QuarantineView />}
+            {view === 'audit' && <AuditView />}
           </div>
         </main>
       </div>

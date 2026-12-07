@@ -75,7 +75,7 @@ export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFi
     setBusy(r.rule_id);
     try {
       const next = !eff(r);
-      await saveRuleEdit({ ...r, is_active: next }); // complete row: the sync replaces the whole rule
+      await saveRuleEdit({ ...r, is_active: next }, next ? 'Rule activated' : 'Rule retired'); // complete row: the sync replaces the whole rule
       setPend((p) => ({ ...p, [r.rule_id]: next }));
       d.toast(`${r.rule_id} ${next ? 'activate' : 'retire'} saved · applying…`);
       // the switch shows the saved value until the sync has run; then it shows what dq_rule really holds (a refused edit flips back)
@@ -215,7 +215,7 @@ function RuleForm({ initial, defaultDataset }: { initial?: Rule; defaultDataset:
       </div>
       <footer>
         {!isNew && <button className="btn" style={{ marginRight: 'auto', color: 'var(--bad)' }} disabled={saving}
-          onClick={() => { setSaving(true); void saveRuleEdit({ ...f, is_active: false }).then(() => { d.closeDrawer(); d.toast(`${f.rule_id} retire saved · applying…`); autoSync(d.toast, d.reload); }).catch((e) => { setErr(String(e.message)); setSaving(false); }); }}>Retire</button>}
+          onClick={() => { setSaving(true); void saveRuleEdit({ ...f, is_active: false }, 'Rule retired').then(() => { d.closeDrawer(); d.toast(`${f.rule_id} retire saved · applying…`); autoSync(d.toast, d.reload); }).catch((e) => { setErr(String(e.message)); setSaving(false); }); }}>Retire</button>}
         <button className="btn" onClick={d.closeDrawer}>Cancel</button><button className="btn pri" disabled={saving} onClick={() => void save()}>Save rule</button>
       </footer>
     </>

@@ -31,6 +31,7 @@
       ],
       "contextAudiences": [
         "Fabric",
+        "Sql",
         "Storage"
       ],
       "capabilities": []
@@ -65,6 +66,7 @@
       ],
       "contextAudiences": [
         "Fabric",
+        "Sql",
         "Storage"
       ],
       "capabilities": []
@@ -91,6 +93,7 @@
       ],
       "contextAudiences": [
         "Fabric",
+        "Sql",
         "Storage"
       ],
       "capabilities": []
@@ -133,6 +136,7 @@
       ],
       "contextAudiences": [
         "Fabric",
+        "Sql",
         "Storage"
       ],
       "capabilities": []
@@ -151,6 +155,7 @@
       ],
       "contextAudiences": [
         "Fabric",
+        "Sql",
         "Storage"
       ],
       "capabilities": []
@@ -177,6 +182,7 @@
       ],
       "contextAudiences": [
         "Fabric",
+        "Sql",
         "Storage"
       ],
       "capabilities": []
@@ -211,6 +217,217 @@
       ],
       "contextAudiences": [
         "Fabric",
+        "Sql",
+        "Storage"
+      ],
+      "capabilities": []
+    },
+    {
+      "functionName": "whoAmI",
+      "delegateParameters": [
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [
+        "Fabric",
+        "Sql",
+        "Storage"
+      ],
+      "capabilities": []
+    },
+    {
+      "functionName": "logAudit",
+      "delegateParameters": [
+        {
+          "name": "area",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "action",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        },
+        {
+          "name": "target",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 2,
+          "isFabricParameter": false
+        },
+        {
+          "name": "details",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 3,
+          "isFabricParameter": false
+        },
+        {
+          "name": "outcome",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 4,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 5,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [
+        "Fabric",
+        "Sql",
+        "Storage"
+      ],
+      "capabilities": []
+    },
+    {
+      "functionName": "listAudit",
+      "delegateParameters": [
+        {
+          "name": "days",
+          "type": "number",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [
+        "Fabric",
+        "Sql",
+        "Storage"
+      ],
+      "capabilities": []
+    },
+    {
+      "functionName": "listAccessMembers",
+      "delegateParameters": [
+        {
+          "name": "workspaceId",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [
+        "Fabric",
+        "Sql",
+        "Storage"
+      ],
+      "capabilities": []
+    },
+    {
+      "functionName": "listAssignments",
+      "delegateParameters": [
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [
+        "Fabric",
+        "Sql",
+        "Storage"
+      ],
+      "capabilities": []
+    },
+    {
+      "functionName": "assignRecord",
+      "delegateParameters": [
+        {
+          "name": "workspaceId",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "datasetId",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ruleId",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 2,
+          "isFabricParameter": false
+        },
+        {
+          "name": "recordKey",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 3,
+          "isFabricParameter": false
+        },
+        {
+          "name": "assignee",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 4,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 5,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [
+        "Fabric",
+        "Sql",
         "Storage"
       ],
       "capabilities": []

@@ -248,14 +248,16 @@ export async function loadProfile(datasetId: string): Promise<ColInfo[]> {
     profiled_at: str(r.profiled_at) }));
 }
 
-export type ConfigLogRow = { ts: number; item_key: string; outcome: string; message: string };
+export type ConfigLogRow = { ts: number; source: string; item_key: string; outcome: string; message: string };
 /** Latest rows of dq_config_log (what the sync did with each edit: Applied, Refused, Superseded). */
-export async function loadConfigLog(): Promise<ConfigLogRow[]> {
-  const rows = await dax(`EVALUATE TOPN(80, SELECTCOLUMNS(dq_config_log, "log_ts", dq_config_log[log_ts], "item_key", dq_config_log[item_key],
+export async function loadConfigLog(top = 80): Promise<ConfigLogRow[]> {
+  const rows = await dax(`EVALUATE TOPN(${Math.max(1, Math.floor(top))}, SELECTCOLUMNS(dq_config_log, "log_ts", dq_config_log[log_ts],
+    "source", dq_config_log[source], "item_key", dq_config_log[item_key],
     "outcome", dq_config_log[outcome], "message", dq_config_log[message]), [log_ts], DESC)`);
   return rows.map((r) => {
     const t = str(r.log_ts); // written in UTC without a zone suffix
-    return { ts: Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : `${t}Z`), item_key: str(r.item_key), outcome: str(r.outcome), message: str(r.message) };
+    return { ts: Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : `${t}Z`), source: str(r.source), item_key: str(r.item_key),
+      outcome: str(r.outcome), message: str(r.message) };
   });
 }
 
@@ -266,26 +268,36 @@ export const rebuildReports = (onTick: (s: string) => void) => runAndWait('nb_dq
 async function cfg() {
   return (await getRayfinClient()).connectors.dqconfig;
 }
-export async function saveRuleEdit(r: Rule, by?: string) {
+// Every save stamps modified_by with the signed-in user and writes an audit entry (the server stamps the audit user itself).
+export async function saveRuleEdit(r: Rule, action?: string) {
+  const by = (await currentUser()) || undefined;
   await (await cfg()).RuleEdit.create({
     ruleId: r.rule_id, datasetId: r.dataset_id, columnName: r.column_name || undefined, dimension: r.dimension || undefined,
     checkType: r.check_type, paramsJson: r.params_json || '{}', thresholdPct: r.threshold_pct, severity: r.severity,
     isActive: r.is_active, description: r.description || undefined, modifiedBy: by, applied: false,
   });
+  const isNew = r.rule_id.toUpperCase().startsWith('NEW-');
+  void logAudit('Rules', action ?? (isNew ? 'Rule created' : 'Rule edited'), isNew ? `${r.dataset_id} (new rule)` : r.rule_id,
+    `${r.dataset_id} · ${r.check_type}${r.column_name ? ` on ${r.column_name}` : ''} · ${r.severity} · threshold ${r.threshold_pct}% · ${r.is_active ? 'active' : 'inactive'}`);
 }
-export async function saveDatasetEdit(d: Dataset, by?: string) {
+export async function saveDatasetEdit(d: Dataset, action?: string) {
+  const by = (await currentUser()) || undefined;
   await (await cfg()).DatasetEdit.create({
     datasetId: d.dataset_id, lakehouse: d.lakehouse, schemaName: d.schema_name, tableName: d.table_name, layer: d.layer || undefined,
     domain: d.domain || undefined, primaryKey: d.primary_key || undefined, ownerEmail: d.owner_email || undefined, slaHours: d.sla_hours,
     loadDateColumn: d.load_date_column || undefined, piiColumns: d.pii_columns || undefined, isActive: d.is_active,
     workspaceId: d.workspace_id || undefined, lakehouseId: d.lakehouse_id || undefined, modifiedBy: by, applied: false,
   });
+  const del = (d.domain || '').startsWith(DELETE_MARK);
+  void logAudit('Datasets', action ?? (del ? 'Dataset deleted' : 'Dataset saved'), d.dataset_id,
+    del ? 'with its rules and history (runs, results, quarantine, profile)' : `${d.lakehouse}.${d.schema_name}.${d.table_name} · ${d.layer || 'no stage'} · ${d.is_active ? 'active' : 'inactive'}`);
 }
 /** Marker nb_dq_config_sync reads in dataset_edit.domain: delete the dataset, its rules and all its history. */
 export const DELETE_MARK = '__dq_action__:delete';
-export const requestDatasetDelete = (d: Dataset, by?: string) => saveDatasetEdit({ ...d, domain: DELETE_MARK, is_active: false }, by);
+export const requestDatasetDelete = (d: Dataset) => saveDatasetEdit({ ...d, domain: DELETE_MARK, is_active: false }, 'Dataset deleted');
 export async function saveRemediation(datasetId: string, ruleId: string, recordKey: string, status: string, by?: string) {
-  await (await cfg()).RemediationEdit.create({ datasetId, ruleId, recordKey, status, modifiedBy: by, applied: false });
+  const who = by || (await currentUser()) || undefined;
+  await (await cfg()).RemediationEdit.create({ datasetId, ruleId, recordKey, status, modifiedBy: who, applied: false });
 }
 
 // ---------------------------------------------------------------- jobs + lakehouse browsing (Functions)
@@ -293,6 +305,31 @@ async function fns() {
   return (await getRayfinClient()).functions;
 }export const runItem = async (target: string, parameters: Record<string, string> = {}) => (await fns()).runItem.invoke({ target, parameters });
 export const getJob = async (target: string, instanceId: string) => (await fns()).getJob.invoke({ target, instanceId });
+// ---------------------------------------------------------------- who am I, audit log, quarantine assignment (Functions -> sqldb_dq_config)
+let me: Promise<string> | null = null;
+/** The signed-in user's email as the server verified it (asked once per page load; '' when it cannot be read). */
+export function currentUser(): Promise<string> {
+  me ??= fns().then((f) => f.whoAmI.invoke()).then((r) => r.email).catch(() => { me = null; return ''; });
+  return me;
+}
+export type AuditArea = 'Datasets' | 'Rules' | 'Run' | 'Schedule' | 'Quarantine';
+/**
+ * Records a user action for the audit log. The server stamps the user and the time. Never throws: a failed audit
+ * write is reported in the console and must not undo or block the action itself.
+ */
+export async function logAudit(area: AuditArea, action: string, target: string, details = '', outcome = 'Saved') {
+  try { await (await fns()).logAudit.invoke({ area, action, target, details, outcome }); }
+  catch (e) { console.warn('audit log write failed', e); }
+}
+export type AuditEntry = Awaited<ReturnType<typeof listAudit>>[number];
+export const listAudit = async (days: number) => (await fns()).listAudit.invoke({ days });
+export type AccessMember = { email: string; name: string; role: string };
+export const listAccessMembers = async (workspaceId: string) => (await fns()).listAccessMembers.invoke({ workspaceId });
+export type Assignment = Awaited<ReturnType<typeof listAssignments>>[number];
+export const listAssignments = async () => (await fns()).listAssignments.invoke();
+export const assignRecord = async (workspaceId: string, datasetId: string, ruleId: string, recordKey: string, assignee: string) =>
+  (await fns()).assignRecord.invoke({ workspaceId, datasetId, ruleId, recordKey, assignee });
+
 /** The pipeline whose Fabric schedule the Run & schedule page shows and switches on/off. */
 export const SCHEDULED_PIPELINE = 'pl_dq_orchestrator';
 export const getSchedules = async () => (await fns()).getSchedules.invoke({ target: SCHEDULED_PIPELINE });
@@ -315,7 +352,8 @@ export async function runWithRetry(target: string, parameters: Record<string, st
   const t0 = Date.now();
   const clock = () => { const s = Math.round((Date.now() - t0) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   for (let attempt = 1; ; attempt++) {
-    const j = await runAndWait(target, parameters, (s) => onStatus(`${STATUS_TEXT[s] ?? s} · ${clock()}${attempt > 1 ? ' (retry)' : ''}`), 5000);
+    // poll every 3 s: the app notices a finished job sooner (a status read is a light Fabric API call)
+    const j = await runAndWait(target, parameters, (s) => onStatus(`${STATUS_TEXT[s] ?? s} · ${clock()}${attempt > 1 ? ' (retry)' : ''}`), 3000);
     if (j.status === 'Completed' || attempt >= 2 || !isTransientFailure(j.failureMessage)) return j;
     onStatus(`Spark stopped the run (${j.failureMessage}); retrying once · ${clock()}`);
     await new Promise((r) => setTimeout(r, 10000));

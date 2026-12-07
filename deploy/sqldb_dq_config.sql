@@ -29,3 +29,32 @@ CREATE TABLE dbo.remediation_edit (
   record_key NVARCHAR(200) NOT NULL, status NVARCHAR(20) NOT NULL,
   modified_by NVARCHAR(200), modified_at DATETIME2 DEFAULT SYSUTCDATETIME(),
   applied BIT NOT NULL DEFAULT 0);
+GO
+-- Audit log (v3): one row per user action in the app. Written only by the app's server functions, which stamp the
+-- signed-in user's verified email; never edited or swept (deleting a dataset keeps its audit rows).
+IF OBJECT_ID('dbo.audit_log') IS NULL
+CREATE TABLE dbo.audit_log (
+  audit_id BIGINT IDENTITY PRIMARY KEY,
+  at_utc DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+  user_email NVARCHAR(256) NOT NULL,
+  area NVARCHAR(30) NOT NULL,            -- Datasets, Rules, Run, Schedule, Quarantine
+  action NVARCHAR(80) NOT NULL,          -- e.g. 'Rule edited', 'Dataset deleted', 'Record assigned'
+  target NVARCHAR(400) NULL,             -- dataset id, rule id or dataset/rule/record key
+  details NVARCHAR(2000) NULL,
+  outcome NVARCHAR(30) NULL);            -- Saved, Started, Completed, Failed
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_audit_log_at')
+CREATE INDEX ix_audit_log_at ON dbo.audit_log (at_utc DESC);
+GO
+-- Quarantine assignments (v3): append-only; the newest row of a dataset/rule/record is its current assignee
+-- (assigned_to NULL = unassigned). Older rows are the assignment history. Written only by the server functions.
+IF OBJECT_ID('dbo.quarantine_assignment') IS NULL
+CREATE TABLE dbo.quarantine_assignment (
+  assignment_id BIGINT IDENTITY PRIMARY KEY,
+  dataset_id NVARCHAR(100) NOT NULL, rule_id NVARCHAR(40) NOT NULL, record_key NVARCHAR(200) NOT NULL,
+  assigned_to NVARCHAR(256) NULL, assigned_to_name NVARCHAR(256) NULL,
+  assigned_by NVARCHAR(256) NOT NULL,
+  assigned_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME());
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_quarantine_assignment_key')
+CREATE INDEX ix_quarantine_assignment_key ON dbo.quarantine_assignment (dataset_id, rule_id, record_key, assignment_id DESC);

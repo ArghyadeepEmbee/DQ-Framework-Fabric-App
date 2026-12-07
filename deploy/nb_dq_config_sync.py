@@ -123,20 +123,30 @@ def last_valid(valid, source, keyname):
 DELETE_MARK = "__dq_action__:delete"     # the app asks for a permanent delete by sending this in dataset_edit.domain
 HISTORY_TABLES = ("dq_run", "dq_result", "dq_quarantine", "dq_profile", "dq_score_daily", "dq_dimension_daily", "dq_rule_coverage")
 
-def delete_datasets(ids):
-    """Permanent delete of several datasets in ONE pass per table: the registration, the rules and the whole history
-    (runs, results, quarantine, profile, reporting rows). Repeatable: rows left by an interrupted earlier delete are removed too.
-    The monitored tables themselves are never touched. Returns {dataset_id: {table: rows removed}}."""
-    removed = {i: {} for i in ids}
-    for table in ("dq_rule", "dq_dataset") + HISTORY_TABLES:
+def _sql_list(vals): return ",".join("'" + str(v).replace("'", "''") + "'" for v in vals)
+
+def delete_datasets(ids, keep):
+    """Permanent delete of datasets: the registration, the rules and the whole history (runs, results, quarantine, profile,
+    reporting rows), plus the sweep of rows of ANY dataset that is not registered (an interrupted earlier delete).
+    ONE DELETE statement per table, all tables at the same time (each is its own Delta table, so they do not conflict).
+    Profiles of unregistered datasets younger than a day are kept: the app offers them again when that onboarding resumes.
+    The monitored tables themselves are never touched. Returns {table: rows removed}."""
+    from concurrent.futures import ThreadPoolExecutor
+    gone = f"dataset_id IN ({_sql_list(ids)})"
+    stray = f"dataset_id NOT IN ({_sql_list(keep)})" if keep else "true"
+    conds = {"dq_dataset": gone}
+    for t in ("dq_rule",) + HISTORY_TABLES:
+        conds[t] = f"({gone}) OR ({stray} AND profiled_at < current_timestamp() - INTERVAL 1 DAY)" if t == "dq_profile" else f"({gone}) OR ({stray})"
+    def one(item):
+        table, cond = item
         try:
-            cond = F.col("dataset_id").isin(list(ids))
-            counts = {r[0]: r[1] for r in spark.table(table).where(cond).groupBy("dataset_id").count().collect()}
-            if counts: DeltaTable.forName(spark, table).delete(cond)
-            for i, n in counts.items(): removed[i][table] = n
-        except Exception:
-            pass                                  # a reporting table that does not exist yet
-    return removed
+            r = spark.sql(f"DELETE FROM {table} WHERE {cond}").collect()   # Delta returns num_affected_rows
+            return table, int(r[0][0]) if r and r[0][0] is not None else 0
+        except Exception as ex:
+            print(f"{table}: not deleted ({str(ex)[:160]})")             # a reporting table that does not exist yet
+            return table, 0
+    with ThreadPoolExecutor(max_workers=len(conds)) as pool:
+        return dict(pool.map(one, conds.items()))
 
 def split_cols(s): return [x.strip() for x in (s or "").split(",") if x.strip()]
 
@@ -176,22 +186,14 @@ for e in pending["dataset_edit"]:
     else: valid.append(e)
 # all deletes of this batch at once (before the upserts, so a dataset deleted and then onboarded again in one batch comes back)
 if deletes:
-    removed = delete_datasets(list(deletes))
+    keep = list(dataset_ids | {(v.get("dataset_id") or "").strip() for v in valid})
+    _t = datetime.utcnow()
+    removed = delete_datasets(list(deletes), keep)
+    print(f"deleted in {(datetime.utcnow() - _t).total_seconds():.1f}s:", removed)
+    what = ", ".join(f"{k} {v}" for k, v in removed.items() if v)
     for did, edits in deletes.items():
-        what = ", ".join(f"{k} {v}" for k, v in removed[did].items() if v)
         for k, e in enumerate(edits):
             note("dataset_edit", e, did, "Applied", ("deleted with history: " + what if what else "already deleted, nothing left to remove") if k == 0 else "same delete asked again")
-    # sweep rows of ANY dataset that is not registered (an interrupted delete, a profile of an onboarding never finished).
-    # Profiles younger than a day are kept: the app offers them again when that onboarding is resumed.
-    keep = list(dataset_ids | {(v.get("dataset_id") or "").strip() for v in valid})
-    for table in ("dq_rule",) + HISTORY_TABLES:
-        try:
-            cond = ~F.col("dataset_id").isin(keep) if keep else F.lit(True)
-            if table == "dq_profile": cond = cond & (F.col("profiled_at") < F.expr("current_timestamp() - INTERVAL 1 DAY"))
-            n = spark.table(table).where(cond).count()
-            if n: DeltaTable.forName(spark, table).delete(cond); print(f"swept {n} leftover rows from {table}")
-        except Exception:
-            pass
     # the config database and dq_config_log follow the same rule: edits (and their log lines) of datasets that are not
     # registered go, including the delete request itself; a dataset onboarded again starts with a clean edit history
     _c = conn.cursor()
@@ -200,6 +202,9 @@ if deletes:
             for t in ("dataset_edit", "rule_edit", "remediation_edit")}
     for t, ids_ in gone.items():
         if ids_: _c.execute(f"delete from dbo.{t} where {_not_in}", *keep)
+    # assignments of quarantine records of deleted datasets go too (dbo.audit_log is never swept: it is the audit trail)
+    if _c.execute("select object_id('dbo.quarantine_assignment')").fetchone()[0]:
+        _c.execute(f"delete from dbo.quarantine_assignment where {_not_in}", *keep)
     conn.commit()
     _gone_cond = F.lit(False)
     for t, ids_ in gone.items():
@@ -252,16 +257,27 @@ for e in last_valid(valid, "rule_edit", "rule_id"):
 if rows: upsert("dq_rule", "rule_id", rows)
 
 # ------------------------------------------------------------------ quarantine status
-quarantine = DeltaTable.forName(spark, "dq_quarantine")
+# all status changes in ONE existence check and ONE merge (was a count + an update per record)
+rkey = lambda e: f"{e.get('dataset_id')}/{e.get('rule_id')}/{e.get('record_key')}"
+valid = []
 for e in pending["remediation_edit"]:
-    key = f"{e.get('dataset_id')}/{e.get('rule_id')}/{e.get('record_key')}"
     if e.get("status") not in STATUSES:
-        note("remediation_edit", e, key, "Refused", f"status '{e.get('status')}' must be one of {', '.join(STATUSES)}"); continue
-    cond = (F.col("dataset_id") == e["dataset_id"]) & (F.col("rule_id") == e["rule_id"]) & (F.col("record_key") == e["record_key"])
-    if spark.table("dq_quarantine").where(cond).count() == 0:
-        note("remediation_edit", e, key, "Refused", "no quarantine row matches dataset, rule and record key"); continue
-    quarantine.update(cond, {"remediation_status": F.lit(e["status"])})
-    note("remediation_edit", e, key, "Applied", "")
+        note("remediation_edit", e, rkey(e), "Refused", f"status '{e.get('status')}' must be one of {', '.join(STATUSES)}")
+    else:
+        e["rkey"] = rkey(e); valid.append(e)
+latest = last_valid(valid, "remediation_edit", "rkey")              # several clicks on one record: the newest wins
+if latest:
+    src = spark.createDataFrame([(e["dataset_id"], e["rule_id"], e["record_key"], e["status"]) for e in latest],
+                                "dataset_id string, rule_id string, record_key string, status string")
+    found = {f"{r.dataset_id}/{r.rule_id}/{r.record_key}" for r in
+             spark.table("dq_quarantine").select("dataset_id", "rule_id", "record_key").join(src.select("dataset_id", "rule_id", "record_key"),
+                                                                                       ["dataset_id", "rule_id", "record_key"]).distinct().collect()}
+    (DeltaTable.forName(spark, "dq_quarantine").alias("t")
+        .merge(src.alias("s"), "t.dataset_id = s.dataset_id AND t.rule_id = s.rule_id AND t.record_key = s.record_key")
+        .whenMatchedUpdate(set={"remediation_status": "s.status"}).execute())
+    for e in latest:
+        if e["rkey"] in found: note("remediation_edit", e, e["rkey"], "Applied", "")
+        else: note("remediation_edit", e, e["rkey"], "Refused", "no quarantine row matches dataset, rule and record key")
 
 # ------------------------------------------------------------------ write log, mark rows processed in the config database
 log_rows = [l for l in log if (l[1], l[2]) not in GONE]

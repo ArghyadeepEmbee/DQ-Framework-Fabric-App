@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
-import { HOME_WORKSPACE_ID, loadQuarantine, runAndWait, saveRemediation, type QuarantineRow } from './api';
+import {
+  HOME_WORKSPACE_ID, assignRecord, currentUser, listAccessMembers, listAssignments, loadQuarantine, logAudit, runAndWait, saveRemediation,
+  type AccessMember, type Assignment, type QuarantineRow,
+} from './api';
 import { useDq } from './store';
 import { Badge, ErrorCard, Loading } from './ui';
 import { applyEditsNow, autoSync } from './Rules';
@@ -15,6 +18,34 @@ export function QuarantineView() {
   const [rule, setRule] = useState('ALL');
   const [pending, setPending] = useState<Record<string, string>>({}); // key -> status saved, waiting for sync
   const [msg, setMsg] = useState('');
+  const [assigned, setAssigned] = useState<'ALL' | 'ME' | 'NONE' | string>('ALL');
+  // assignments live in the config database (no Spark job): read once, then updated in place on every change
+  const [assignments, setAssignments] = useState<Record<string, Assignment> | null>(null);
+  const [assignErr, setAssignErr] = useState('');
+  const [members, setMembers] = useState<Record<string, { list: AccessMember[]; groups: number } | { err: string }>>({});
+  const [me, setMe] = useState('');
+  const [busyKey, setBusyKey] = useState('');
+
+  useEffect(() => {
+    let live = true;
+    currentUser().then((e) => { if (live) setMe(e); });
+    listAssignments()
+      .then((l) => { if (live) setAssignments(Object.fromEntries(l.map((a) => [`${a.datasetId}|${a.ruleId}|${a.recordKey}`, a]))); })
+      .catch((e) => { if (live) { setAssignments({}); setAssignErr((e as Error).message); } });
+    return () => { live = false; };
+  }, []);
+
+  // who can be assigned: users with a role in each workspace that holds a dataset (asked once per workspace)
+  const wsIds = [...new Set(d.datasets.map((x) => x.workspace_id || HOME_WORKSPACE_ID))].sort().join(',');
+  useEffect(() => {
+    let live = true;
+    for (const id of wsIds.split(',').filter(Boolean)) {
+      listAccessMembers(id)
+        .then((r) => { if (live) setMembers((m) => ({ ...m, [id]: { list: r.members, groups: r.groupsNotListed } })); })
+        .catch((e) => { if (live) setMembers((m) => ({ ...m, [id]: { err: (e as Error).message } })); });
+    }
+    return () => { live = false; };
+  }, [wsIds]);
 
   const latestIds = (() => {
     const seen = new Set<string>(); const ids: string[] = [];
@@ -61,18 +92,53 @@ export function QuarantineView() {
   const { inScope, matches, wsOf } = makeMatcher(d.datasets, { ws, lh, ds, severity }, HOME_WORKSPACE_ID, sevOfRule);
   const wsOptions = [...new Set(d.datasets.map(wsOf))];
   const lhOptions = [...new Set(d.datasets.filter((x) => ws === 'ALL' || wsOf(x) === ws).map((x) => x.lakehouse))].sort();
-  const list = all.filter((q) => matches(q.dataset_id, q.rule_id) && (rule === 'ALL' || q.rule_id === rule));
+  const ak = (q: QuarantineRow) => `${q.dataset_id}|${q.rule_id}|${q.record_key}`;
+  const assigneeOf = (q: QuarantineRow) => assignments?.[ak(q)]?.assignedTo ?? '';
+  const wsOfDs = (id: string) => { const x = d.datasets.find((y) => y.dataset_id === id); return x ? wsOf(x) : HOME_WORKSPACE_ID; };
+  const byAssignee = (q: QuarantineRow) => assigned === 'ALL' || (assigned === 'ME' ? !!me && assigneeOf(q) === me : assigned === 'NONE' ? !assigneeOf(q) : assigneeOf(q) === assigned);
+  const scoped = all.filter((q) => matches(q.dataset_id, q.rule_id) && (rule === 'ALL' || q.rule_id === rule));
+  const list = scoped.filter(byAssignee);
+  const mine = me ? scoped.filter((q) => assigneeOf(q) === me).length : 0;
+  const assigneesInScope = [...new Map(scoped.map((q) => assignments?.[ak(q)]).filter((a): a is Assignment => !!a && a.assignedTo !== me)
+    .map((a) => [a.assignedTo, a.assignedToName || a.assignedTo])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const rulesWithQ = [...new Set(all.filter((q) => matches(q.dataset_id, q.rule_id)).map((q) => q.rule_id))].sort();
   const total = d.qcounts.filter((x) => matches(x.dataset_id, x.rule_id)).reduce((a, b) => a + b.n, 0);
   const fixed = list.filter((q) => statusOf(q) === 'Fixed').length;
 
   const setStatus = async (q: QuarantineRow, status: string) => {
     try {
-      await saveRemediation(q.dataset_id, q.rule_id, q.record_key, status);
+      await saveRemediation(q.dataset_id, q.rule_id, q.record_key, status, me || undefined);
       setPending((p) => ({ ...p, [rk(q)]: status }));
       d.toast(`${q.record_key} → ${status} · applying…`);
+      void logAudit('Quarantine', `Status set to ${status}`, `${q.dataset_id} / ${q.rule_id} / ${q.record_key}`, `was ${statusOf(q)}`);
       autoSync(d.toast, d.reload);
     } catch (e) { d.toast(`Could not save: ${(e as Error).message}`); }
+  };
+  const assign = async (q: QuarantineRow, email: string) => {
+    setBusyKey(ak(q));
+    try {
+      const a = await assignRecord(wsOfDs(q.dataset_id), q.dataset_id, q.rule_id, q.record_key, email);
+      setAssignments((m) => { const n = { ...(m ?? {}) }; if (a.assignedTo) n[ak(q)] = a; else delete n[ak(q)]; return n; });
+      const what = q.record_key || `Record with an empty key (${q.rule_id})`;
+      d.toast(a.assignedTo ? `${what} assigned to ${a.assignedToName || a.assignedTo}` : `${what} unassigned`);
+    } catch (e) { d.toast(`Could not assign: ${(e as Error).message}`, 8000); }
+    setBusyKey('');
+  };
+  const assignCell = (q: QuarantineRow) => {
+    const ws = wsOfDs(q.dataset_id); const m = members[ws]; const cur = assigneeOf(q);
+    if (!assignments) return <span className="muted">…</span>;
+    if (!m) return <span className="muted">Loading…</span>;
+    if ('err' in m) return <span className="muted" title={m.err}>{cur || 'Access list unavailable'}</span>;
+    const known = m.list.some((x) => x.email === cur);
+    return (
+      <select value={cur} disabled={busyKey === ak(q)} onChange={(e) => void assign(q, e.target.value)} aria-label={`Assign ${q.record_key || '(empty key)'} of ${q.rule_id}`}
+        title={m.groups ? `${m.groups} group${m.groups === 1 ? '' : 's'} with access not listed: assign to a person` : 'People with access to this dataset\'s workspace'}
+        style={{ maxWidth: 200, border: '1px solid var(--line)', borderRadius: 4, padding: '3px 6px', background: '#fff', fontSize: 12 }}>
+        <option value="">Unassigned</option>
+        {cur && !known && <option value={cur}>{assignments[ak(q)]?.assignedToName || cur} (no access now)</option>}
+        {m.list.map((x) => <option key={x.email} value={x.email}>{x.name}{x.email === me ? ' (me)' : ''}</option>)}
+      </select>
+    );
   };
   const view = (q: QuarantineRow) => {
     let pretty = q.record_json;
@@ -100,23 +166,32 @@ export function QuarantineView() {
           <option value="ALL">All severities</option>{['Critical', 'Warning', 'Info'].map((k) => <option key={k}>{k}</option>)}</select>
         <span className="muted">Rule</span>
         <select value={rule} onChange={(e) => setRule(e.target.value)}><option value="ALL">All rules</option>{rulesWithQ.map((k) => <option key={k}>{k}</option>)}</select>
+        <span className="muted">Assigned</span>
+        <select value={assigned} onChange={(e) => setAssigned(e.target.value)} aria-label="Assigned to">
+          <option value="ALL">Anyone</option>
+          <option value="ME" disabled={!me}>Assigned to me ({mine})</option>
+          <option value="NONE">Unassigned</option>
+          {assigneesInScope.map(([email, name]) => <option key={email} value={email}>{name}</option>)}
+        </select>
         <span style={{ flex: 1 }} />
         <span className="muted">{total.toLocaleString()} records in quarantine · {list.length.toLocaleString()} shown below · {fixed} marked fixed</span>
         <button className="btn sm" onClick={() => void applyEditsNow(d.toast, d.reload)}>Apply edits now</button>
       </div>
       {msg && <div className="banner" role="status">{msg}</div>}
+      {assignErr && <div className="banner" role="status">Assignments could not be read: {assignErr}</div>}
       <div className="card" style={{ padding: 0 }}>
-        <table><thead><tr><th>Status</th><th>Record key</th><th>Dataset</th><th>Rule</th><th>Severity</th><th>Reason</th><th>Record</th><th>Actions</th></tr></thead>
+        <table><thead><tr><th>Status</th><th>Record key</th><th>Dataset</th><th>Rule</th><th>Severity</th><th>Reason</th><th>Record</th><th>Assigned to</th><th>Actions</th></tr></thead>
           <tbody>
-            {list.map((q) => {
+            {list.map((q, i) => {
               const st = statusOf(q); const col = d.rules.find((r) => r.rule_id === q.rule_id)?.column_name;
               let rec: Record<string, unknown> = {}; try { rec = JSON.parse(q.record_json); } catch { /* hashed */ }
               const preview = col ? `${col} = ${rec[col] == null ? 'null' : JSON.stringify(rec[col])}` : Object.entries(rec).slice(0, 3).map(([k, v]) => `${k}=${v}`).join(', ');
               return (
-                <tr key={rk(q)}>
+                <tr key={`${rk(q)}#${i}`}>{/* a uniqueness rule quarantines every row of a duplicated key */}
                   <td><Badge cls={st}>{st}</Badge>{pending[rk(q)] && <span className="muted" style={{ fontSize: 11 }}> pending sync</span>}</td>
                   <td className="mono"><b>{q.record_key}</b></td><td>{q.dataset_id}</td><td>{q.rule_id}</td><td><Badge cls={sev(q)}>{sev(q)}</Badge></td><td>{q.failure_reason}</td>
                   <td className="mono" style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><button className="link mono" onClick={() => view(q)}>{preview || 'view'}</button></td>
+                  <td>{assignCell(q)}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {st === 'New' || st === 'In review'
                       ? <><button className="btn sm" onClick={() => void setStatus(q, 'Fixed')}>Mark fixed</button> {st === 'New' && <button className="btn sm" onClick={() => void setStatus(q, 'In review')}>In review</button>} <button className="btn sm" onClick={() => void setStatus(q, 'Accepted')}>Accept</button></>
@@ -125,7 +200,7 @@ export function QuarantineView() {
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={8} className="empty">No quarantined records for this filter.</td></tr>}
+            {!list.length && <tr><td colSpan={9} className="empty">No quarantined records for this filter.</td></tr>}
           </tbody></table>
       </div>
     </>
