@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insights, typeLabel } from './govInsights';
+import { estateMatrix, insights, runGroup, runHealth, shade, typeLabel } from './govInsights';
 import type { GovSummary } from './api';
 
 const g: GovSummary = {
@@ -31,4 +31,26 @@ describe('governance insights', () => {
   });
   it('counts workspaces by role', () => expect(x.roles).toEqual({ Admin: 1, Viewer: 1 }));
   it('labels item types', () => { expect(typeLabel('SemanticModel')).toBe('Semantic model'); expect(typeLabel('KQLDatabase')).toBe('KQL database'); expect(typeLabel('Lakehouse')).toBe('Lakehouse'); });
+});
+
+describe('estate matrix and run health', () => {
+  const runs = [
+    { itemId: 'p1', workspaceId: 'w1', status: 'Completed' }, { itemId: 'p2', workspaceId: 'w1', status: 'Failed' },
+    { itemId: 'n1', workspaceId: 'w2', status: '' }, { itemId: 'n2', workspaceId: 'w2', status: 'InProgress' }, { itemId: 'n3', workspaceId: 'w2', status: 'Deduped' },
+  ];
+  it('groups Fabric job statuses', () => {
+    expect(runGroup('Completed')).toBe('ok'); expect(runGroup('NotStarted')).toBe('running'); expect(runGroup('NoAccess')).toBe('never');
+    expect(runHealth(runs)).toEqual({ ok: 1, failed: 1, running: 1, cancelled: 1, never: 1 });
+  });
+  it('builds one row per workspace, biggest first, with the rest folded into Other', () => {
+    const m = estateMatrix(g, runs, 2);
+    expect(m.types).toEqual(['SemanticModel', 'Lakehouse']);
+    expect(m.rows.map((r) => r.ws.id)).toEqual(['w1', 'w2']);
+    expect(m.rows[0].cells).toEqual({ SemanticModel: 1, Lakehouse: 1 });
+    expect(m.rows[0].other).toBe(1);
+    expect(m.hasOther).toBe(true);
+    expect(m.rows[0].health.failed).toBe(1);
+    expect(m.rows[1].health.never).toBe(1);
+  });
+  it('shades counts on a 0-5 scale', () => { expect(shade(0, 10)).toBe(0); expect(shade(1, 100)).toBe(1); expect(shade(100, 100)).toBe(5); });
 });

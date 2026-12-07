@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  currentUser, governanceAdmin, governanceSummary, listAssignments, listDatasetSettings,
-  type Assignment, type DatasetSetting, type GovAdmin, type GovSummary,
+  currentUser, governanceAdmin, governanceRuns, governanceSummary, listAssignments, listDatasetSettings,
+  type Assignment, type DatasetSetting, type GovAdmin, type GovRuns, type GovSummary,
 } from './api';
-import { FABRIC_URL, STALE_DAYS, insights, typeLabel, wsName, wsUrl } from './govInsights';
+import { EstateMap, RunsCard, WorkspaceDrawer } from './GovEstate';
+import { FABRIC_URL, STALE_DAYS, insights, runGroup, runHealth, typeLabel, wsName, wsUrl } from './govInsights';
 import { useDq } from './store';
 import { Badge, ErrorCard, Loading, StatusBadge, fmt, scoreColor } from './ui';
 
@@ -24,12 +25,17 @@ export function GovernanceView() {
   const [settings, setSettings] = useState<DatasetSetting[]>([]);
   const [mineAssigned, setMineAssigned] = useState<Assignment[]>([]);
   const [wsFilter, setWsFilter] = useState('');
+  const [runsRes, setRunsRes] = useState<{ key: number; data: GovRuns | null } | null>(null);
 
   useEffect(() => {
     let live = true;
     const refresh = attempt > 0;
-    governanceSummary(refresh).then((x) => { if (live) setG({ key: attempt, data: x, err: '' }); })
-      .catch((e) => { if (live) setG({ key: attempt, data: null, err: (e as Error).message }); });
+    governanceSummary(refresh).then((x) => {
+      if (!live) return;
+      setG({ key: attempt, data: x, err: '' });
+      // run history after the estate is known (the server reuses the estate it just read)
+      governanceRuns(refresh).then((r) => { if (live) setRunsRes({ key: attempt, data: r }); }).catch(() => { if (live) setRunsRes({ key: attempt, data: null }); });
+    }).catch((e) => { if (live) setG({ key: attempt, data: null, err: (e as Error).message }); });
     governanceAdmin(refresh).then((x) => { if (live) setAdm({ key: attempt, data: x, err: '' }); })
       .catch((e) => { if (live) setAdm({ key: attempt, data: null, err: (e as Error).message }); });
     return () => { live = false; };
@@ -78,7 +84,16 @@ export function GovernanceView() {
     </tbody></table>);
 
   const adminData = adm?.key === attempt ? adm.data : null;
+  const runs = runsRes?.key === attempt ? runsRes.data : null;
+  const health = runs ? runHealth(runs.runs) : null;
+  const openWs = (id: string) => d.openDrawer(<WorkspaceDrawer key={id} data={data} wsId={id} runs={runs?.runs ?? null} />);
+  const failedRuns = runs ? runs.runs.filter((r) => runGroup(r.status) === 'failed') : [];
+  const itemName = (id: string) => data.items.find((i) => i.id === id)?.name ?? id;
   const actions: { n: number; text: string; why: string; open: () => void; tone: string }[] = [
+    { n: failedRuns.length, text: `Fix ${failedRuns.length} pipeline${failedRuns.length === 1 ? '' : 's'}, notebook${failedRuns.length === 1 ? '' : 's'} or job${failedRuns.length === 1 ? '' : 's'} whose last run failed`, why: 'Downstream data is not being updated.', tone: 'bad',
+      open: () => list('Last run failed', <table><thead><tr><th>Item</th><th>Workspace</th><th>Failure</th></tr></thead><tbody>
+        {failedRuns.map((r) => <tr key={r.itemId}><td><b>{itemName(r.itemId)}</b><div className="muted" style={{ fontSize: 12 }}>{when(r.start)}</div></td>
+          <td>{wsName(data, r.workspaceId)}</td><td className="muted" style={{ fontSize: 12.5 }}>{r.failure || '—'}</td></tr>)}</tbody></table>) },
     { n: ins.noDesc.length, text: `Add descriptions to ${ins.noDesc.length} item${ins.noDesc.length === 1 ? '' : 's'}`, why: 'Items without a description are hard to find and trust in the OneLake catalog.', tone: 'warn',
       open: () => list('Items without a description', itemTable(ins.noDesc), 'Open the workspace in Fabric, then the item\'s settings, to add a description.') },
     { n: ins.failed.length, text: `Fix ${ins.failed.length} failed semantic model refresh${ins.failed.length === 1 ? '' : 'es'}`, why: 'Reports on these models show old data.', tone: 'bad',
@@ -114,6 +129,7 @@ export function GovernanceView() {
         <Kpi lbl="Semantic models you own" val={ins.mine.length} note={`${data.models.length} you can see`} />
         <Kpi lbl="Documented" val={`${ins.documented}%`} note={`${ins.noDesc.length} without description`} cls={ins.documented < 50 ? 'warn' : ''} />
         <Kpi lbl="Refresh failures" val={ins.failed.length} note={`${ins.stale.length} stale (> ${STALE_DAYS} days)`} cls={ins.failed.length ? 'crit' : ''} />
+        <Kpi lbl="Last run failed" val={health ? health.failed : '…'} note={health ? `${health.ok} succeeded · ${health.never} never run` : 'reading run history'} cls={health?.failed ? 'crit' : ''} />
         <Kpi lbl="Your DQ datasets" val={dqOwned.length} note={`${mineAssigned.length} records assigned to you`} cls={mineAssigned.length ? 'info' : ''} />
       </div>
 
@@ -133,11 +149,14 @@ export function GovernanceView() {
         </div>
       </div>
 
+      <EstateMap data={data} runs={runs?.runs ?? null} onOpen={openWs} />
+      <RunsCard data={data} runs={runs} onOpen={openWs} />
+
       <div className="card" style={{ padding: 0, marginTop: 16 }}>
         <div className="gov-cardhead"><h3>Workspaces</h3><input type="search" placeholder="Filter workspaces" value={wsFilter} onChange={(e) => setWsFilter(e.target.value)} aria-label="Filter workspaces" /></div>
         <table><thead><tr><th>Workspace</th><th>Your role</th><th>Items</th><th>Documented</th><th>License</th><th>Region</th></tr></thead><tbody>
           {wsRows.map((w) => <tr key={w.id}>
-            <td><a className="link" href={wsUrl(w.id)} target="_blank" rel="noreferrer"><b>{w.name}</b></a>{w.error && <div className="muted" style={{ fontSize: 12 }}>Items not readable: {w.error}</div>}</td>
+            <td><button className="link" onClick={() => openWs(w.id)}><b>{w.name}</b></button> <a className="muted" style={{ fontSize: 12 }} href={wsUrl(w.id)} target="_blank" rel="noreferrer">Fabric ↗</a>{w.error && <div className="muted" style={{ fontSize: 12 }}>Items not readable: {w.error}</div>}</td>
             <td><Badge cls={w.role === 'Admin' ? 'Passed' : w.role === 'Viewer' ? 'neutral' : 'Info'}>{w.role || '—'}</Badge></td>
             <td>{w.items}</td>
             <td>{w.items ? <span style={{ color: pct(w.items - w.noDescription, w.items) < 50 ? 'var(--warn)' : 'inherit' }}>{pct(w.items - w.noDescription, w.items)}%</span> : '—'}

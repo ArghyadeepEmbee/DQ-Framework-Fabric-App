@@ -77,6 +77,18 @@ export type AppFunctionsSchema = {
     input: { refresh: boolean };
     output: { generatedAt: string; viewer: string; tokenUser: string; tokenIsUser: boolean; workspaces: { id: string; name: string; role: string; licensing: string; region: string; items: number; noDescription: number; error: string }[]; items: { id: string; name: string; type: string; workspaceId: string; hasDescription: boolean }[]; models: { id: string; name: string; workspaceId: string; owner: string; refreshable: boolean; lastRefresh: string; lastStatus: string; lastError: string; webUrl: string }[]; truncated: boolean };
   };
+  governanceRuns: {
+    input: { refresh: boolean };
+    output: { generatedAt: string; runs: { itemId: string; workspaceId: string; status: string; start: string; end: string; failure: string; invoke: string; recent: number; recentFailed: number }[]; checked: number; skipped: number };
+  };
+  workspaceAccess: {
+    input: { workspaceId: string };
+    output: { principals: { id: string; name: string; email: string; type: string; role: string; permissions: string[] }[]; canManage: boolean; error: string };
+  };
+  itemAccess: {
+    input: { workspaceId: string; itemId: string; itemType: string };
+    output: { source: string; principals: { id: string; name: string; email: string; type: string; role: string; permissions: string[] }[]; note: string };
+  };
   governanceAdmin: {
     input: { refresh: boolean };
     output: { isAdmin: boolean; reason: string; generatedAt: string; workspacesScanned: number; workspacesTotal: number; items: number; labeled: number; certified: number; promoted: number; withDescription: number; byType: { type: string; items: number; labeled: number; endorsed: number }[]; unlabeledTop: { workspace: string; items: number; unlabeled: number }[]; domains: { id: string; name: string }[] };

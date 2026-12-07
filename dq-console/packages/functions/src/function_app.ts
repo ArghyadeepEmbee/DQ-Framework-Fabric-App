@@ -521,7 +521,11 @@ const GOV_MAX_WORKSPACES = 300;
 /** The caller's data estate: workspaces (with their role), items, semantic models with owner and last refresh. Cached 5 minutes. */
 udf.func(
   'governanceSummary',
-  async (refresh: boolean, ctx: Ctx): Promise<GovSummary> => {
+  async (refresh: boolean, ctx: Ctx): Promise<GovSummary> => loadSummary(ctx, refresh),
+  [],
+);
+
+async function loadSummary(ctx: Ctx, refresh: boolean): Promise<GovSummary> {
     const viewer = callerEmail(ctx);
     const hit = govCache.get(viewer);
     if (!refresh && hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.data;
@@ -570,6 +574,106 @@ udf.func(
     const data: GovSummary = { generatedAt: new Date().toISOString(), viewer, tokenUser: who.upn, tokenIsUser: who.isUser, workspaces, items, models, truncated };
     govCache.set(viewer, { at: Date.now(), data });
     return data;
+}
+
+// ---------------------------------------------------------------- run status of pipelines, notebooks and Spark jobs
+const RUNNABLE = ['DataPipeline', 'Notebook', 'SparkJobDefinition', 'Dataflow'];
+const RUNS_MAX_ITEMS = 400;
+type GovRun = { itemId: string; workspaceId: string; status: string; start: string; end: string; failure: string; invoke: string; recent: number; recentFailed: number };
+type GovRuns = { generatedAt: string; runs: GovRun[]; checked: number; skipped: number };
+const runsCache = new Map<string, { at: number; data: GovRuns }>();
+
+/**
+ * Latest run of every pipeline, notebook, Spark job definition and dataflow the caller can see (Fabric job instances),
+ * with how many of the recent runs failed. Checks at most 400 items. Cached 5 minutes per user.
+ */
+udf.func(
+  'governanceRuns',
+  async (refresh: boolean, ctx: Ctx): Promise<GovRuns> => {
+    const viewer = callerEmail(ctx);
+    const hit = runsCache.get(viewer);
+    if (!refresh && hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.data;
+    const g = await loadSummary(ctx, false);
+    const all = g.items.filter((i) => RUNNABLE.includes(i.type));
+    const scope = all.slice(0, RUNS_MAX_ITEMS);
+    type JI = { status?: string; startTimeUtc?: string; endTimeUtc?: string; invokeType?: string; failureReason?: { message?: string } | null };
+    const runs = await pool(scope, 8, async (it): Promise<GovRun> => {
+      const base: GovRun = { itemId: it.id, workspaceId: it.workspaceId, status: '', start: '', end: '', failure: '', invoke: '', recent: 0, recentFailed: 0 };
+      try {
+        const r = await fabric(ctx, `/workspaces/${it.workspaceId}/items/${it.id}/jobs/instances`);
+        if (!r.ok) return { ...base, status: r.status === 403 ? 'NoAccess' : '' };
+        const list = (((await r.json()) as { value?: JI[] }).value ?? []).sort((a, b) => String(b.startTimeUtc ?? '').localeCompare(String(a.startTimeUtc ?? '')));
+        const recent = list.slice(0, 10);
+        const last = list[0];
+        if (!last) return base;
+        return { ...base, status: last.status ?? '', start: last.startTimeUtc ?? '', end: last.endTimeUtc ?? '', invoke: last.invokeType ?? '',
+          failure: last.failureReason?.message ?? '', recent: recent.length, recentFailed: recent.filter((x) => x.status === 'Failed').length };
+      } catch { return base; }
+    });
+    const data: GovRuns = { generatedAt: new Date().toISOString(), runs, checked: scope.length, skipped: all.length - scope.length };
+    runsCache.set(viewer, { at: Date.now(), data });
+    return data;
+  },
+  [],
+);
+
+// ---------------------------------------------------------------- who has access (workspace roles and item permissions)
+type GovPrincipal = { id: string; name: string; email: string; type: string; role: string; permissions: string[] };
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function assertGuid(...ids: string[]): void {
+  for (const id of ids) if (!GUID.test(String(id))) throw new Error('Invalid workspace or item id');
+}
+
+/** Everyone with a role in a workspace (users, groups, service principals). Fabric decides whether the caller may see it. */
+udf.func(
+  'workspaceAccess',
+  async (workspaceId: string, ctx: Ctx): Promise<{ principals: GovPrincipal[]; canManage: boolean; error: string }> => {
+    assertGuid(workspaceId);
+    type RA = { id: string; role: string; principal: { id: string; displayName?: string; type: string; userDetails?: { userPrincipalName?: string }; groupDetails?: { email?: string }; servicePrincipalDetails?: { aadAppId?: string } } };
+    try {
+      const all = await fabricAll<RA>(ctx, `/workspaces/${workspaceId}/roleAssignments`);
+      const principals = all.map((a) => ({ id: a.principal.id, name: a.principal.displayName || a.principal.userDetails?.userPrincipalName || a.principal.id,
+        email: (a.principal.userDetails?.userPrincipalName || a.principal.groupDetails?.email || '').toLowerCase(), type: a.principal.type, role: a.role, permissions: [] }))
+        .sort((a, b) => ['Admin', 'Member', 'Contributor', 'Viewer'].indexOf(a.role) - ['Admin', 'Member', 'Contributor', 'Viewer'].indexOf(b.role) || a.name.localeCompare(b.name));
+      const me = callerEmail(ctx);
+      const mine = principals.find((p) => p.email === me);
+      return { principals, canManage: mine?.role === 'Admin', error: '' };
+    } catch (e) {
+      return { principals: [], canManage: false, error: (e as Error).message.includes('403') ? 'Your workspace role does not allow reading who has access.' : (e as Error).message };
+    }
+  },
+  [],
+);
+
+/**
+ * Who has access to one item. Fabric administrators get every principal with its item permissions (admin API).
+ * Others get the direct users of a semantic model where Power BI allows it; for other items access comes from the workspace roles.
+ */
+udf.func(
+  'itemAccess',
+  async (workspaceId: string, itemId: string, itemType: string, ctx: Ctx): Promise<{ source: string; principals: GovPrincipal[]; note: string }> => {
+    assertGuid(workspaceId, itemId);
+    type AD = { principal?: { id?: string; displayName?: string; type?: string; userDetails?: { userPrincipalName?: string } }; itemAccessDetails?: { permissions?: string[]; additionalPermissions?: string[] } };
+    const a = await fabric(ctx, `/admin/workspaces/${workspaceId}/items/${itemId}/users`);
+    if (a.ok) {
+      const list = ((await a.json()) as { accessDetails?: AD[] }).accessDetails ?? [];
+      return { source: 'admin', note: '', principals: list.map((x) => ({ id: x.principal?.id ?? '', name: x.principal?.displayName || x.principal?.userDetails?.userPrincipalName || x.principal?.id || '',
+        email: (x.principal?.userDetails?.userPrincipalName ?? '').toLowerCase(), type: x.principal?.type ?? '', role: '',
+        permissions: [...(x.itemAccessDetails?.permissions ?? []), ...(x.itemAccessDetails?.additionalPermissions ?? [])] })) };
+    }
+    if (itemType === 'SemanticModel') {
+      const r = await pbi(ctx, `/groups/${workspaceId}/datasets/${itemId}/users`);
+      if (r.ok) {
+        type DU = { identifier?: string; displayName?: string; emailAddress?: string; principalType?: string; datasetUserAccessRight?: string };
+        const list = ((await r.json()) as { value?: DU[] }).value ?? [];
+        return { source: 'dataset', note: '', principals: list.map((x) => ({ id: x.identifier ?? '', name: x.displayName || x.emailAddress || x.identifier || '',
+          email: (x.emailAddress ?? (x.identifier?.includes('@') ? x.identifier : '') ?? '').toLowerCase(), type: x.principalType ?? '', role: '',
+          permissions: (x.datasetUserAccessRight ?? '').split(/(?=[A-Z])/).filter(Boolean) })) };
+      }
+    }
+    return { source: 'workspace', principals: [], note: a.status === 429
+      ? 'Fabric limits this admin lookup to 200 per hour; try again later.'
+      : 'Access to this item comes from the workspace roles. Direct shares of single items are visible only to Fabric administrators.' };
   },
   [],
 );

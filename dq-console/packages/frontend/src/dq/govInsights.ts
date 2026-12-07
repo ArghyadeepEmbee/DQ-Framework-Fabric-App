@@ -23,5 +23,50 @@ export function insights(g: GovSummary, me: string, now = Date.now()) {
   return { types, noDesc, failed, stale, mine, roles, documented };
 }
 
-export const wsName = (g: GovSummary, id: string) => g.workspaces.find((w) => w.id === id)?.name ?? id;
+export type RunGroup = 'ok' | 'failed' | 'running' | 'cancelled' | 'never';
+export const RUN_GROUPS: { key: RunGroup; label: string }[] = [
+  { key: 'ok', label: 'Succeeded' }, { key: 'failed', label: 'Failed' }, { key: 'running', label: 'Running' },
+  { key: 'cancelled', label: 'Cancelled' }, { key: 'never', label: 'Never run' },
+];
+/** Fabric job status -> the group shown in charts. */
+export function runGroup(status: string): RunGroup {
+  if (status === 'Completed') return 'ok';
+  if (status === 'Failed') return 'failed';
+  if (status === 'InProgress' || status === 'NotStarted') return 'running';
+  if (status === 'Cancelled' || status === 'Deduped') return 'cancelled';
+  return 'never';
+}
+type Run = { itemId: string; workspaceId: string; status: string };
+export type Health = Record<RunGroup, number>;
+const emptyHealth = (): Health => ({ ok: 0, failed: 0, running: 0, cancelled: 0, never: 0 });
+
+/** Totals of the latest run status. */
+export function runHealth(runs: Run[]): Health {
+  const h = emptyHealth();
+  for (const r of runs) h[runGroup(r.status)]++;
+  return h;
+}
+
+/**
+ * Workspace x item type matrix: the `top` most common types get a column each, the rest fold into "Other".
+ * Each row also carries the latest-run health of its pipelines, notebooks and jobs.
+ */
+export function estateMatrix(g: GovSummary, runs: Run[], top = 7) {
+  const counts = new Map<string, number>();
+  for (const it of g.items) counts.set(it.type, (counts.get(it.type) ?? 0) + 1);
+  const types = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, top).map(([t]) => t);
+  const rows = g.workspaces.map((w) => {
+    const cells: Record<string, number> = Object.fromEntries(types.map((t) => [t, 0]));
+    let other = 0;
+    for (const it of g.items) if (it.workspaceId === w.id) { if (it.type in cells) cells[it.type]++; else other++; }
+    return { ws: w, cells, other, total: w.items, health: runHealth(runs.filter((r) => r.workspaceId === w.id)) };
+  }).sort((a, b) => b.total - a.total || a.ws.name.localeCompare(b.ws.name));
+  const max = Math.max(1, ...rows.flatMap((r) => [...Object.values(r.cells), r.other]));
+  return { types, rows, max, hasOther: rows.some((r) => r.other > 0) };
+}
+
+/** Sequential shade step (0-5) for a count, on a square-root scale so small counts stay visible. */
+export const shade = (n: number, max: number) => (n <= 0 ? 0 : Math.max(1, Math.min(5, Math.ceil(Math.sqrt(n / max) * 5))));
+
+export const wsName =(g: GovSummary, id: string) => g.workspaces.find((w) => w.id === id)?.name ?? id;
 export const wsUrl = (id: string) => `${FABRIC_URL}/groups/${id}/list?experience=fabric-developer`;
