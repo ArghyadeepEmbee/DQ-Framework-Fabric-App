@@ -364,7 +364,15 @@ export const setWorkspaceRole = async (workspaceId: string, action: 'add' | 'upd
   (await fns()).setWorkspaceRole.invoke({ workspaceId, action, principal, principalType, role });
 export const setModelAccess = async (workspaceId: string, datasetId: string, email: string, right: string, isNew: boolean) =>
   (await fns()).setModelAccess.invoke({ workspaceId, datasetId, email, right, isNew });
-export type DataRoles = Awaited<ReturnType<typeof listDataAccessRoles>>;
+export type ItemPolicy = Awaited<ReturnType<typeof listItemPolicies>>[number];
+export const listItemPolicies = async () => (await fns()).listItemPolicies.invoke();
+export const saveItemPolicy = async (workspaceId: string, allowedTypes: string[]) => (await fns()).saveItemPolicy.invoke({ workspaceId, allowedTypes });
+export const itemDependents = async (workspaceId: string, itemId: string, itemType: string) => (await fns()).itemDependents.invoke({ workspaceId, itemId, itemType });
+export const deleteItem = async (workspaceId: string, itemId: string, confirmName: string) => (await fns()).deleteItem.invoke({ workspaceId, itemId, confirmName });
+export type TenantSettings = Awaited<ReturnType<typeof listTenantSettings>>;
+export const listTenantSettings = async () => (await fns()).listTenantSettings.invoke();
+export const updateTenantSetting = async (settingName: string, enabled: boolean) => (await fns()).updateTenantSetting.invoke({ settingName, enabled });
+export type DataRoles =Awaited<ReturnType<typeof listDataAccessRoles>>;
 export const listDataAccessRoles = async (workspaceId: string, lakehouseId: string) => (await fns()).listDataAccessRoles.invoke({ workspaceId, lakehouseId });
 export const saveDataAccessRole = async (workspaceId: string, lakehouseId: string, originalName: string, name: string, paths: string[], memberIds: string[], remove: boolean) =>
   (await fns()).saveDataAccessRole.invoke({ workspaceId, lakehouseId, originalName, name, paths, memberIds, remove });

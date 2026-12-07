@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  currentUser, governanceAdmin, governanceRuns, governanceSummary, listAssignments, listDatasetSettings,
-  type Assignment, type DatasetSetting, type GovAdmin, type GovRuns, type GovSummary,
+  currentUser, governanceAdmin, governanceRuns, governanceSummary, listAssignments, listDatasetSettings, listItemPolicies,
+  type Assignment, type DatasetSetting, type GovAdmin, type GovRuns, type GovSummary, type ItemPolicy,
 } from './api';
+import { CleanupCard, TenantSettingsCard } from './GovControl';
 import { EstateMap, RunsCard, WorkspaceDrawer } from './GovEstate';
-import { FABRIC_URL, STALE_DAYS, insights, runGroup, runHealth, typeLabel, wsName, wsUrl } from './govInsights';
+import { FABRIC_URL, STALE_DAYS, insights, policyViolations, runGroup, runHealth, typeLabel, wsName, wsUrl } from './govInsights';
 import { useDq } from './store';
 import { Badge, ErrorCard, Loading, StatusBadge, fmt, scoreColor } from './ui';
 
@@ -26,6 +27,13 @@ export function GovernanceView() {
   const [mineAssigned, setMineAssigned] = useState<Assignment[]>([]);
   const [wsFilter, setWsFilter] = useState('');
   const [runsRes, setRunsRes] = useState<{ key: number; data: GovRuns | null } | null>(null);
+  const [policies, setPolicies] = useState<ItemPolicy[]>([]);
+  const [polKey, setPolKey] = useState(0);
+  useEffect(() => {
+    let live = true;
+    listItemPolicies().then((p) => { if (live) setPolicies(p); }).catch(() => { /* policies unavailable: nothing flagged */ });
+    return () => { live = false; };
+  }, [polKey]);
 
   useEffect(() => {
     let live = true;
@@ -86,10 +94,15 @@ export function GovernanceView() {
   const adminData = adm?.key === attempt ? adm.data : null;
   const runs = runsRes?.key === attempt ? runsRes.data : null;
   const health = runs ? runHealth(runs.runs) : null;
-  const openWs = (id: string) => d.openDrawer(<WorkspaceDrawer key={id} data={data} wsId={id} runs={runs?.runs ?? null} />);
+  const reload = () => setAttempt((a) => a + 1);
+  const openWs = (id: string) => d.openDrawer(<WorkspaceDrawer key={id} data={data} wsId={id} runs={runs?.runs ?? null}
+    policy={policies.find((p) => p.workspaceId === id)} onChanged={() => setPolKey((k) => k + 1)} />);
   const failedRuns = runs ? runs.runs.filter((r) => runGroup(r.status) === 'failed') : [];
   const itemName = (id: string) => data.items.find((i) => i.id === id)?.name ?? id;
+  const violations = policyViolations(data, policies);
   const actions: { n: number; text: string; why: string; open: () => void; tone: string }[] = [
+    { n: violations.length, text: `${violations.length} item${violations.length === 1 ? ' is' : 's are'} not allowed by the workspace item policy`, why: 'Remove them or allow their type in the workspace policy.', tone: 'bad',
+      open: () => document.getElementById('gov-cleanup')?.scrollIntoView({ behavior: 'smooth' }) },
     { n: failedRuns.length, text: `Fix ${failedRuns.length} pipeline${failedRuns.length === 1 ? '' : 's'}, notebook${failedRuns.length === 1 ? '' : 's'} or job${failedRuns.length === 1 ? '' : 's'} whose last run failed`, why: 'Downstream data is not being updated.', tone: 'bad',
       open: () => list('Last run failed', <table><thead><tr><th>Item</th><th>Workspace</th><th>Failure</th></tr></thead><tbody>
         {failedRuns.map((r) => <tr key={r.itemId}><td><b>{itemName(r.itemId)}</b><div className="muted" style={{ fontSize: 12 }}>{when(r.start)}</div></td>
@@ -151,6 +164,7 @@ export function GovernanceView() {
 
       <EstateMap data={data} runs={runs?.runs ?? null} onOpen={openWs} />
       <RunsCard data={data} runs={runs} onOpen={openWs} />
+      <CleanupCard data={data} runs={runs?.runs ?? null} policies={policies} onChanged={reload} />
 
       <div className="card" style={{ padding: 0, marginTop: 16 }}>
         <div className="gov-cardhead"><h3>Workspaces</h3><input type="search" placeholder="Filter workspaces" value={wsFilter} onChange={(e) => setWsFilter(e.target.value)} aria-label="Filter workspaces" /></div>
@@ -193,6 +207,7 @@ export function GovernanceView() {
       </div>
 
       <TenantCard adm={adm?.key === attempt ? adm : null} />
+      <TenantSettingsCard />
     </div>
   );
 }

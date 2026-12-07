@@ -16,7 +16,8 @@ body { margin: 0; }
 .addrule { border: 1px dashed var(--brand); color: var(--brand2); border-radius: 4px; padding: 5px 8px; background: var(--brandSoft); font-weight: 600; font-size: 12px; margin-top: 6px; }
 .btn.danger { color: var(--bad); border-color: #f1bbbc; }
 .btn.danger:hover { background: var(--badSoft); }
-.btn.pri.danger-fill { background: var(--bad); border-color: var(--bad); }
+.btn.pri.danger-fill, :root[data-dq-theme] .btn.pri.danger-fill { background: var(--bad); border-color: var(--bad); color: #fff; }
+:root[data-dq-theme] .btn.pri.danger-fill:disabled { opacity: .45; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 
 /* custom rule written in the wizard */
@@ -165,6 +166,11 @@ i.gov-heat { display: inline-block; width: 16px; min-width: 0; height: 12px; bor
 .gov-seg button { border: 0; background: none; padding: 5px 14px; border-radius: 6px; font-weight: 500; color: var(--ink2); }
 .gov-seg button.on { background: var(--panel, #fff); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
 .gov-filters { display: flex; gap: 8px; margin-bottom: 10px; }
+.gov-typegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 12px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.drawer .gov-typegrid label { display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 400; margin: 0; color: var(--ink); }
+.drawer .gov-typegrid label.auto { color: var(--ink3); }
+.drawer .gov-typegrid label > span:first-of-type { flex: 1; }
+.drawer .gov-typegrid input[type="checkbox"] { width: 16px !important; height: 16px !important; min-height: 0 !important; flex: none; margin: 0; padding: 0; box-shadow: none; accent-color: var(--brand); }
 .gov-addrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 12px; }
 .gov-addrow input { flex: 1 1 220px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
 .gov-addrow .hint { flex-basis: 100%; color: var(--ink3); font-size: 12px; }

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   itemAccess, listDataAccessRoles, saveDataAccessRole, setModelAccess, setWorkspaceRole, workspaceAccess,
-  type DataRoles, type GovAccess, type GovRun, type GovSummary,
+  type DataRoles, type GovAccess, type GovRun, type GovSummary, type ItemPolicy,
 } from './api';
+import { DeleteDialog, PolicyTab } from './GovControl';
 import { RUN_GROUPS, estateMatrix, runGroup, shade, typeLabel, wsName, wsUrl, type Health, type RunGroup } from './govInsights';
 import { useDq } from './store';
 import { Badge } from './ui';
@@ -121,10 +122,13 @@ export function RunsCard({ data, runs, onOpen }: { data: GovSummary; runs: { run
 const PERM_LABEL: Record<string, string> = { Read: 'Read', Write: 'Write', Reshare: 'Reshare', Explore: 'Build', Execute: 'Execute', ReadAll: 'Read all data', Owner: 'Owner' };
 
 /** Drawer: one workspace's items (with last run or refresh) and who has access, down to a single item. */
-export function WorkspaceDrawer({ data, wsId, runs }: { data: GovSummary; wsId: string; runs: GovRun[] | null }) {
+export function WorkspaceDrawer({ data, wsId, runs, policy, onChanged }: { data: GovSummary; wsId: string; runs: GovRun[] | null; policy: ItemPolicy | undefined; onChanged: () => void }) {
   const d = useDq();
   const ws = data.workspaces.find((w) => w.id === wsId)!;
-  const [tab, setTab] = useState<'items' | 'access'>('items');
+  const [tab, setTab] = useState<'items' | 'access' | 'policy'>('items');
+  const [pol, setPol] = useState(policy);
+  const [del, setDel] = useState<GovSummary['items'][number] | null>(null);
+  const canDelete = ['Admin', 'Member', 'Contributor'].includes(ws.role);
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
   const [item, setItem] = useState<GovSummary['items'][number] | null>(null);
@@ -186,8 +190,11 @@ export function WorkspaceDrawer({ data, wsId, runs }: { data: GovSummary; wsId: 
           <div className="gov-seg" role="tablist">
             <button role="tab" aria-selected={tab === 'items'} className={tab === 'items' ? 'on' : ''} onClick={() => setTab('items')}>Items ({items.length})</button>
             <button role="tab" aria-selected={tab === 'access'} className={tab === 'access' ? 'on' : ''} onClick={() => setTab('access')}>Access</button>
+            <button role="tab" aria-selected={tab === 'policy'} className={tab === 'policy' ? 'on' : ''} onClick={() => setTab('policy')}>Item policy{pol ? ' ✓' : ''}</button>
           </div>
-          {tab === 'items' ? <>
+          {tab === 'policy' && <PolicyTab data={data} wsId={wsId} myRole={ws.role} policy={pol}
+            onSaved={(types) => { setPol(types.length ? { workspaceId: wsId, workspaceName: ws.name, allowedTypes: types, updatedBy: 'you', updatedAt: new Date().toISOString() } : undefined); onChanged(); }} />}
+          {tab === 'policy' ? null : tab === 'items' ? <>
             <div className="gov-filters">
               <input type="search" placeholder="Filter items" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter items" />
               <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Item type"><option value="">All types</option>{types.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}</select>
@@ -196,13 +203,15 @@ export function WorkspaceDrawer({ data, wsId, runs }: { data: GovSummary; wsId: 
               {shown.map((i) => <tr key={i.id}>
                 <td><b>{i.name}</b>{!i.hasDescription && <div className="muted" style={{ fontSize: 12 }}>No description</div>}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>{typeLabel(i.type)}</td><td>{status(i)}</td>
-                <td><button className="btn sm" onClick={() => setItem(i)}>Access</button></td></tr>)}
+                <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}><button className="btn sm" onClick={() => setItem(i)}>Access</button>
+                  {canDelete && <> <button className="btn sm danger" onClick={() => setDel(i)} aria-label={`Delete ${i.name}`}>Delete</button></>}</td></tr>)}
               {!shown.length && <tr><td colSpan={4} className="empty">No items match.</td></tr>}
             </tbody></table>
           </> : <WsAccess wsId={wsId} acc={acc} onChanged={() => setAcc(null)} />}
         </>}
       </div>
       <footer><button className="btn" onClick={d.closeDrawer}>Close</button></footer>
+      {del && <DeleteDialog data={data} item={del} onClose={() => setDel(null)} onDeleted={() => { setDel(null); d.closeDrawer(); onChanged(); }} />}
     </div>
   );
 }

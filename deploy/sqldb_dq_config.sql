@@ -74,6 +74,14 @@ CREATE TABLE dbo.app_setting (
   setting_key NVARCHAR(60) NOT NULL PRIMARY KEY, setting_value NVARCHAR(2000) NULL,
   updated_by NVARCHAR(256) NULL, updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME());
 GO
+-- Governance item policy (v3): which item types may exist in a workspace. Items of other types are flagged in the app.
+IF OBJECT_ID('dbo.gov_item_policy') IS NULL
+CREATE TABLE dbo.gov_item_policy (
+  workspace_id NVARCHAR(36) NOT NULL PRIMARY KEY,
+  workspace_name NVARCHAR(256) NULL,
+  allowed_types NVARCHAR(2000) NOT NULL,   -- comma-separated Fabric item types, e.g. Lakehouse,Notebook,DataPipeline
+  updated_by NVARCHAR(256) NULL, updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME());
+GO
 -- Previous-stage suggestions (v3), written by the DQ engine for the quarantined records of each run. Only the latest run
 -- of a dataset is kept (the quarantine page shows the latest run).
 IF OBJECT_ID('dbo.quarantine_suggestion') IS NULL

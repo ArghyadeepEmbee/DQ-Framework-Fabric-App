@@ -5,7 +5,8 @@ export const FABRIC_URL = 'https://app.fabric.microsoft.com';
 export const STALE_DAYS = 30;
 
 /** "SemanticModel" -> "Semantic model", "KQLDatabase" -> "KQL database". */
-export const typeLabel = (t: string) =>
+const TYPE_NAMES: Record<string, string> = { GraphQLApi: 'GraphQL API', SQLEndpoint: 'SQL endpoint', SQLDatabase: 'SQL database', DataPipeline: 'Data pipeline' };
+export const typeLabel = (t: string) => TYPE_NAMES[t] ??
   t.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').replace(/^(\S+)\s(.*)$/, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`);
 
 export type Insights = ReturnType<typeof insights>;
@@ -68,5 +69,50 @@ export function estateMatrix(g: GovSummary, runs: Run[], top = 7) {
 /** Sequential shade step (0-5) for a count, on a square-root scale so small counts stay visible. */
 export const shade = (n: number, max: number) => (n <= 0 ? 0 : Math.max(1, Math.min(5, Math.ceil(Math.sqrt(n / max) * 5))));
 
-export const wsName =(g: GovSummary, id: string) => g.workspaces.find((w) => w.id === id)?.name ?? id;
+// ---------------------------------------------------------------- item policy and cleanup
+export const UNUSED_DAYS = 90;
+/** Items Fabric creates together with another item, allowed whenever their parent type is allowed. */
+export const COMPANIONS: Record<string, string[]> = {
+  Lakehouse: ['SQLEndpoint', 'SemanticModel'], Warehouse: ['SemanticModel'], MirroredDatabase: ['SQLEndpoint'], MirroredWarehouse: ['SQLEndpoint'],
+  Eventhouse: ['KQLDatabase'], SQLDatabase: ['SQLEndpoint', 'SemanticModel'],
+};
+export const effectiveAllowed = (allowed: string[]) => new Set([...allowed, ...allowed.flatMap((t) => COMPANIONS[t] ?? [])]);
+
+type Policy = { workspaceId: string; allowedTypes: string[] };
+type Item = GovSummary['items'][number];
+/** Items whose type is not allowed by their workspace's item policy. */
+export function policyViolations(g: GovSummary, policies: Policy[]): Item[] {
+  const by = new Map(policies.filter((p) => p.allowedTypes.length).map((p) => [p.workspaceId, effectiveAllowed(p.allowedTypes)]));
+  return g.items.filter((i) => by.has(i.workspaceId) && !by.get(i.workspaceId)!.has(i.type));
+}
+
+export type CleanupReason = 'policy' | 'never' | 'idle' | 'failing' | 'stale';
+export const CLEANUP_LABEL: Record<CleanupReason, string> = {
+  policy: 'Not allowed by item policy', never: 'Never run', idle: `Not run in ${UNUSED_DAYS}+ days`, failing: 'Every recent run failed', stale: `Not refreshed in ${UNUSED_DAYS}+ days`,
+};
+type RunInfo = { itemId: string; status: string; start: string; recent: number; recentFailed: number };
+/** Items that look unused or broken, with the reasons. */
+export function cleanupCandidates(g: GovSummary, runs: RunInfo[], policies: Policy[], now = Date.now()) {
+  const old = (t: string) => !t || now - Date.parse(t) > UNUSED_DAYS * 86400000;
+  const runOf = new Map(runs.map((r) => [r.itemId, r]));
+  const modelOf = new Map(g.models.map((m) => [m.id, m]));
+  const bad = new Set(policyViolations(g, policies).map((i) => i.id));
+  const out: { item: Item; reasons: CleanupReason[] }[] = [];
+  for (const i of g.items) {
+    const reasons: CleanupReason[] = [];
+    if (bad.has(i.id)) reasons.push('policy');
+    const r = runOf.get(i.id);
+    if (r && r.status !== 'NoAccess') {
+      if (!r.status) reasons.push('never');
+      else if (old(r.start)) reasons.push('idle');
+      if (r.recent >= 3 && r.recentFailed === r.recent) reasons.push('failing');
+    }
+    const m = modelOf.get(i.id);
+    if (m?.refreshable && old(m.lastRefresh)) reasons.push('stale');
+    if (reasons.length) out.push({ item: i, reasons });
+  }
+  return out;
+}
+
+export const wsName = (g: GovSummary, id: string) => g.workspaces.find((w) => w.id === id)?.name ?? id;
 export const wsUrl = (id: string) => `${FABRIC_URL}/groups/${id}/list?experience=fabric-developer`;

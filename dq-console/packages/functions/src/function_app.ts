@@ -724,6 +724,130 @@ udf.func(
   [],
 );
 
+// ---------------------------------------------------------------- item policy (allowed item types per workspace)
+type ItemPolicy = { workspaceId: string; workspaceName: string; allowedTypes: string[]; updatedBy: string; updatedAt: string };
+/** Every workspace item policy (the app flags items whose type is not allowed). */
+udf.func(
+  'listItemPolicies',
+  async (ctx: Ctx): Promise<ItemPolicy[]> => {
+    const rows = await sql(ctx, 'SELECT workspace_id, workspace_name, allowed_types, updated_by, updated_at FROM dbo.gov_item_policy');
+    return rows.map((r) => ({ workspaceId: String(r.workspace_id), workspaceName: String(r.workspace_name ?? ''), allowedTypes: String(r.allowed_types ?? '').split(',').filter(Boolean),
+      updatedBy: String(r.updated_by ?? ''), updatedAt: iso(r.updated_at) }));
+  },
+  [],
+);
+
+/** Sets (or with an empty list, removes) a workspace's allowed item types. Only the workspace's Admins and Members may. Audited. */
+udf.func(
+  'saveItemPolicy',
+  async (workspaceId: string, allowedTypes: string[], ctx: Ctx): Promise<{ ok: boolean; message: string }> => {
+    assertGuid(workspaceId);
+    const types = [...new Set((allowedTypes ?? []).map((t) => String(t).trim()).filter((t) => /^[A-Za-z0-9]{2,60}$/.test(t)))].sort();
+    let role = '';
+    try { role = (await roleAssignments(ctx, workspaceId)).find((p) => p.email === callerEmail(ctx))?.role ?? ''; } catch { role = ''; }
+    if (role !== 'Admin' && role !== 'Member') return { ok: false, message: 'Only Admins and Members of the workspace can set its item policy.' };
+    const ws = await fabric(ctx, `/workspaces/${workspaceId}`);
+    const name = ws.ok ? ((await ws.json()) as { displayName?: string }).displayName ?? workspaceId : workspaceId;
+    if (!types.length) {
+      await sql(ctx, 'DELETE FROM dbo.gov_item_policy WHERE workspace_id = @w', [['w', TYPES.NVarChar, workspaceId]]);
+      await audit(ctx, 'Governance', 'Item policy removed', name, '', 'Completed');
+      return { ok: true, message: `${name}: item policy removed (all item types allowed).` };
+    }
+    await sql(ctx, `MERGE dbo.gov_item_policy AS t USING (SELECT @w AS workspace_id) AS s ON t.workspace_id = s.workspace_id
+      WHEN MATCHED THEN UPDATE SET workspace_name = @n, allowed_types = @a, updated_by = @u, updated_at = SYSUTCDATETIME()
+      WHEN NOT MATCHED THEN INSERT (workspace_id, workspace_name, allowed_types, updated_by) VALUES (@w, @n, @a, @u);`, [
+      ['w', TYPES.NVarChar, workspaceId], ['n', TYPES.NVarChar, clip(name, 256)], ['a', TYPES.NVarChar, clip(types.join(','), 2000)], ['u', TYPES.NVarChar, callerEmail(ctx)]]);
+    await audit(ctx, 'Governance', 'Item policy set', name, `allowed: ${types.join(', ')}`, 'Completed');
+    return { ok: true, message: `${name}: ${types.length} item types allowed.` };
+  },
+  [],
+);
+
+// ---------------------------------------------------------------- deleting items
+/** What breaks if an item is deleted: reports on a semantic model, and the SQL endpoint / default model of a lakehouse or warehouse. */
+udf.func(
+  'itemDependents',
+  async (workspaceId: string, itemId: string, itemType: string, ctx: Ctx): Promise<{ dependents: { name: string; type: string }[]; note: string }> => {
+    assertGuid(workspaceId, itemId);
+    if (itemType === 'SemanticModel') {
+      const r = await pbi(ctx, `/groups/${workspaceId}/reports`);
+      if (!r.ok) return { dependents: [], note: 'Could not check which reports use this model.' };
+      const reps = ((await r.json()) as { value?: { name: string; datasetId?: string }[] }).value ?? [];
+      return { dependents: reps.filter((x) => x.datasetId === itemId).map((x) => ({ name: x.name, type: 'Report' })), note: 'Reports in other workspaces that use this model are not listed.' };
+    }
+    if (itemType === 'Lakehouse' || itemType === 'Warehouse') return { dependents: [], note: 'Its tables, files and SQL analytics endpoint are deleted with it.' };
+    return { dependents: [], note: '' };
+  },
+  [],
+);
+
+/** Deletes an item after the caller typed its exact name. Fabric enforces the permission (Contributor and up). Audited. */
+udf.func(
+  'deleteItem',
+  async (workspaceId: string, itemId: string, confirmName: string, ctx: Ctx): Promise<{ ok: boolean; message: string }> => {
+    assertGuid(workspaceId, itemId);
+    const it = await fabric(ctx, `/workspaces/${workspaceId}/items/${itemId}`);
+    if (!it.ok) return { ok: false, message: `The item could not be read (${await failText(it)}).` };
+    const item = (await it.json()) as { displayName: string; type: string };
+    if (String(confirmName ?? '').trim() !== item.displayName) return { ok: false, message: 'The typed name does not match the item name; nothing was deleted.' };
+    const ws = await fabric(ctx, `/workspaces/${workspaceId}`);
+    const wsName = ws.ok ? ((await ws.json()) as { displayName?: string }).displayName ?? workspaceId : workspaceId;
+    const res = await fabric(ctx, `/workspaces/${workspaceId}/items/${itemId}`, { method: 'DELETE' });
+    const ok = res.ok;
+    const msg = ok ? '' : await failText(res);
+    await audit(ctx, 'Governance', `Item deleted: ${item.type}`, `${wsName} · ${item.displayName}`, msg, ok ? 'Completed' : 'Failed');
+    if (ok) { govCache.delete(callerEmail(ctx)); runsCache.delete(callerEmail(ctx)); }
+    return { ok, message: ok ? `${item.displayName} was deleted.` : `Fabric refused the delete (${msg}).` };
+  },
+  [],
+);
+
+// ---------------------------------------------------------------- tenant settings (Fabric administrators)
+type TenantSetting = { name: string; title: string; group: string; enabled: boolean; groups: string[]; excluded: string[] };
+const CREATION_SETTING = /creat/i;
+/** Fabric tenant settings about creating items (admin API). Non-admins get isAdmin = false. */
+udf.func(
+  'listTenantSettings',
+  async (ctx: Ctx): Promise<{ isAdmin: boolean; reason: string; settings: TenantSetting[] }> => {
+    const r = await fabric(ctx, '/admin/tenantsettings');
+    if (r.status === 401 || r.status === 403) return { isAdmin: false, reason: 'Only Fabric administrators can see and change tenant settings.', settings: [] };
+    if (!r.ok) return { isAdmin: false, reason: await failText(r), settings: [] };
+    type TS = { settingName: string; title?: string; tenantSettingGroup?: string; enabled?: boolean; enabledSecurityGroups?: { name?: string }[]; excludedSecurityGroups?: { name?: string }[] };
+    const all = ((await r.json()) as { tenantSettings?: TS[] }).tenantSettings ?? [];
+    return { isAdmin: true, reason: '', settings: all.filter((s) => CREATION_SETTING.test(`${s.title ?? ''} ${s.settingName}`)).map((s) => ({
+      name: s.settingName, title: s.title ?? s.settingName, group: s.tenantSettingGroup ?? '', enabled: !!s.enabled,
+      groups: (s.enabledSecurityGroups ?? []).map((g) => g.name ?? ''), excluded: (s.excludedSecurityGroups ?? []).map((g) => g.name ?? '') }))
+      .sort((a, b) => a.group.localeCompare(b.group) || a.title.localeCompare(b.title)) };
+  },
+  [],
+);
+
+/** Turns one tenant setting on or off for the whole organisation, keeping its security groups. Fabric administrators only. Audited. */
+udf.func(
+  'updateTenantSetting',
+  async (settingName: string, enabled: boolean, ctx: Ctx): Promise<{ ok: boolean; message: string }> => {
+    if (!/^[A-Za-z0-9]{2,100}$/.test(String(settingName))) throw new Error('Invalid setting name');
+    const cur = await fabric(ctx, '/admin/tenantsettings');
+    if (!cur.ok) return { ok: false, message: cur.status === 403 ? 'Only Fabric administrators can change tenant settings.' : await failText(cur) };
+    type TS = { settingName: string; title?: string; enabled?: boolean; canSpecifySecurityGroups?: boolean; enabledSecurityGroups?: unknown[]; excludedSecurityGroups?: unknown[];
+      delegateToCapacity?: boolean; delegateToDomain?: boolean; delegateToWorkspace?: boolean; properties?: unknown[] };
+    const s = (((await cur.json()) as { tenantSettings?: TS[] }).tenantSettings ?? []).find((x) => x.settingName === settingName);
+    if (!s) return { ok: false, message: `Setting ${settingName} not found.` };
+    if (!CREATION_SETTING.test(`${s.title ?? ''} ${s.settingName}`)) return { ok: false, message: 'Only item-creation settings can be changed from this app.' };
+    const body: Record<string, unknown> = { enabled: !!enabled };
+    for (const k of ['enabledSecurityGroups', 'excludedSecurityGroups', 'delegateToCapacity', 'delegateToDomain', 'delegateToWorkspace', 'properties'] as const) {
+      const v = s[k];
+      if (v !== undefined && !(Array.isArray(v) && !v.length)) body[k] = v;
+    }
+    const res = await fabric(ctx, `/admin/tenantsettings/${settingName}/update`, { method: 'POST', body: JSON.stringify(body) });
+    const ok = res.ok;
+    const msg = ok ? '' : await failText(res);
+    await audit(ctx, 'Governance', `Tenant setting ${enabled ? 'turned on' : 'turned off'}`, s.title ?? settingName, msg, ok ? 'Completed' : 'Failed');
+    return { ok, message: ok ? `${s.title ?? settingName} is now ${enabled ? 'on' : 'off'} for the organisation.` : `Fabric refused the change (${msg}).` };
+  },
+  [],
+);
+
 // ---------------------------------------------------------------- OneLake data access roles (lakehouse "Manage OneLake security")
 type RawRole = { name: string; decisionRules?: { effect?: string; permission?: { attributeName: string; attributeValueIncludedIn: string[] }[] }[];
   members?: { microsoftEntraMembers?: { tenantId: string; objectId: string; objectType?: string }[]; fabricItemMembers?: { itemAccess: string[]; sourcePath: string }[] } } & Record<string, unknown>;

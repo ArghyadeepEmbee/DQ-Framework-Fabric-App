@@ -93,6 +93,30 @@ export type AppFunctionsSchema = {
     input: { workspaceId: string; datasetId: string; email: string; right: string; isNew: boolean };
     output: { ok: boolean; message: string };
   };
+  listItemPolicies: {
+    input: Record<string, never>;
+    output: { workspaceId: string; workspaceName: string; allowedTypes: string[]; updatedBy: string; updatedAt: string }[];
+  };
+  saveItemPolicy: {
+    input: { workspaceId: string; allowedTypes: string[] };
+    output: { ok: boolean; message: string };
+  };
+  itemDependents: {
+    input: { workspaceId: string; itemId: string; itemType: string };
+    output: { dependents: { name: string; type: string }[]; note: string };
+  };
+  deleteItem: {
+    input: { workspaceId: string; itemId: string; confirmName: string };
+    output: { ok: boolean; message: string };
+  };
+  listTenantSettings: {
+    input: Record<string, never>;
+    output: { isAdmin: boolean; reason: string; settings: { name: string; title: string; group: string; enabled: boolean; groups: string[]; excluded: string[] }[] };
+  };
+  updateTenantSetting: {
+    input: { settingName: string; enabled: boolean };
+    output: { ok: boolean; message: string };
+  };
   listDataAccessRoles: {
     input: { workspaceId: string; lakehouseId: string };
     output: { enabled: boolean; error: string; roles: { name: string; paths: string[]; actions: string[]; members: string[]; itemMembers: string[] }[]; paths: string[] };

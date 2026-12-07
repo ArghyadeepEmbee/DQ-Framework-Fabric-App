@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { estateMatrix, insights, runGroup, runHealth, shade, typeLabel } from './govInsights';
+import { cleanupCandidates, effectiveAllowed, estateMatrix, insights, policyViolations, runGroup, runHealth, shade, typeLabel } from './govInsights';
 import type { GovSummary } from './api';
 
 const g: GovSummary = {
@@ -53,4 +53,28 @@ describe('estate matrix and run health', () => {
     expect(m.rows[1].health.never).toBe(1);
   });
   it('shades counts on a 0-5 scale', () => { expect(shade(0, 10)).toBe(0); expect(shade(1, 100)).toBe(1); expect(shade(100, 100)).toBe(5); });
+});
+
+describe('item policy and cleanup', () => {
+  const now = Date.parse('2026-12-07T12:00:00Z');
+  const h: GovSummary = { ...g, models: g.models.map((m) => (m.id === 'd' ? { ...m, lastRefresh: '2026-08-01T08:00:00Z' } : m)), items: [...g.items,
+    { id: 'e', name: 'lh_sql', type: 'SQLEndpoint', workspaceId: 'w1', hasDescription: false },
+    { id: 'p1', name: 'pl new', type: 'DataPipeline', workspaceId: 'w1', hasDescription: false },
+    { id: 'p2', name: 'pl old', type: 'DataPipeline', workspaceId: 'w2', hasDescription: false },
+    { id: 'p3', name: 'pl broken', type: 'DataPipeline', workspaceId: 'w2', hasDescription: false },
+  ] };
+  const policies = [{ workspaceId: 'w1', allowedTypes: ['Lakehouse', 'SemanticModel', 'DataPipeline'] }];
+  it('allows companions of allowed types and flags the rest', () => {
+    expect(effectiveAllowed(['Lakehouse']).has('SQLEndpoint')).toBe(true);
+    expect(policyViolations(h, policies).map((i) => i.id)).toEqual(['c']); // the report in w1; w2 has no policy
+  });
+  it('finds never-run, idle, failing and stale items', () => {
+    const runs = [
+      { itemId: 'p1', status: '', start: '', recent: 0, recentFailed: 0 },
+      { itemId: 'p2', status: 'Completed', start: '2026-06-01T00:00:00Z', recent: 2, recentFailed: 0 },
+      { itemId: 'p3', status: 'Failed', start: '2026-12-06T00:00:00Z', recent: 5, recentFailed: 5 },
+    ];
+    const c = Object.fromEntries(cleanupCandidates(h, runs, policies, now).map((x) => [x.item.id, x.reasons]));
+    expect(c).toEqual({ c: ['policy'], p1: ['never'], p2: ['idle'], p3: ['failing'], d: ['stale'] });
+  });
 });
