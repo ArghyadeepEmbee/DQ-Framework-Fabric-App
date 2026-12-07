@@ -96,6 +96,19 @@ body { margin: 0; }
 .runbtns > div { display: flex; flex-direction: column; gap: 4px; }
 .runbtns > div .muted { font-size: 12px; }
 
+/* Quarantine: filters keep label + dropdown together; counts on their own row; the table never spills out of its card */
+.toolbar .fpair { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; margin: 0; font-weight: 400; }
+.toolbar.qfilters { gap: 8px 14px; margin-bottom: 6px; }
+.toolbar.qsummary { margin-bottom: 10px; }
+.qtable { overflow-x: auto; }
+.qtable td.nowrap { white-space: nowrap; }
+.qtable td.clip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qtable td.reason { min-width: 160px; max-width: 240px; }
+.qtable td:last-child { white-space: nowrap; }
+.qtable td:last-child .btn.sm { padding: 3px 8px; margin: 1px 0; }
+/* the quarantine table is the widest in the app: let that page use the full window width (other pages keep their 1400px column) */
+.content:has(.qtable) { max-width: none; }
+
 /* Theme picker, header top right (themes restyle the select like any other) */
 .itemhead .themepick { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .itemhead .themepick select { border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; background: #fff; font-size: 13px; min-width: 190px; cursor: pointer; }

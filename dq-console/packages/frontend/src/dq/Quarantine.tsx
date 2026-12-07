@@ -133,7 +133,7 @@ export function QuarantineView() {
     return (
       <select value={cur} disabled={busyKey === ak(q)} onChange={(e) => void assign(q, e.target.value)} aria-label={`Assign ${q.record_key || '(empty key)'} of ${q.rule_id}`}
         title={m.groups ? `${m.groups} group${m.groups === 1 ? '' : 's'} with access not listed: assign to a person` : 'People with access to this dataset\'s workspace'}
-        style={{ maxWidth: 200, border: '1px solid var(--line)', borderRadius: 4, padding: '3px 6px', background: '#fff', fontSize: 12 }}>
+        style={{ width: 170, border: '1px solid var(--line)', borderRadius: 4, padding: '3px 6px', background: '#fff', fontSize: 12 }}>
         <option value="">Unassigned</option>
         {cur && !known && <option value={cur}>{assignments[ak(q)]?.assignedToName || cur} (no access now)</option>}
         {m.list.map((x) => <option key={x.email} value={x.email}>{x.name}{x.email === me ? ' (me)' : ''}</option>)}
@@ -152,34 +152,37 @@ export function QuarantineView() {
 
   return (
     <>
-      <div className="toolbar">
-        <span className="muted">Workspace</span>
-        <select value={ws} onChange={(e) => { setWs(e.target.value); setLh('ALL'); setDs('ALL'); setRule('ALL'); }}>
-          <option value="ALL">All workspaces</option>{wsOptions.map((k) => <option key={k} value={k}>{d.workspaceName(k)}</option>)}</select>
-        <span className="muted">Lakehouse</span>
-        <select value={lh} onChange={(e) => { setLh(e.target.value); setDs('ALL'); setRule('ALL'); }}>
-          <option value="ALL">All lakehouses</option>{lhOptions.map((k) => <option key={k} value={k}>{k}</option>)}</select>
-        <span className="muted">Dataset</span>
-        <select value={ds} onChange={(e) => { setDs(e.target.value); setRule('ALL'); }}>{['ALL', ...inScope.map((x) => x.dataset_id)].map((k) => <option key={k} value={k}>{k === 'ALL' ? 'All datasets' : k}</option>)}</select>
-        <span className="muted">Severity</span>
-        <select value={severity} onChange={(e) => { setSeverity(e.target.value); setRule('ALL'); }}>
-          <option value="ALL">All severities</option>{['Critical', 'Warning', 'Info'].map((k) => <option key={k}>{k}</option>)}</select>
-        <span className="muted">Rule</span>
-        <select value={rule} onChange={(e) => setRule(e.target.value)}><option value="ALL">All rules</option>{rulesWithQ.map((k) => <option key={k}>{k}</option>)}</select>
-        <span className="muted">Assigned</span>
-        <select value={assigned} onChange={(e) => setAssigned(e.target.value)} aria-label="Assigned to">
-          <option value="ALL">Anyone</option>
-          <option value="ME" disabled={!me}>Assigned to me ({mine})</option>
-          <option value="NONE">Unassigned</option>
-          {assigneesInScope.map(([email, name]) => <option key={email} value={email}>{name}</option>)}
-        </select>
-        <span style={{ flex: 1 }} />
+      {/* each label is glued to its dropdown (.fpair), so a narrow window wraps whole filters, never a label alone */}
+      <div className="toolbar qfilters">
+        <label className="fpair"><span className="muted">Workspace</span>
+          <select value={ws} onChange={(e) => { setWs(e.target.value); setLh('ALL'); setDs('ALL'); setRule('ALL'); }}>
+            <option value="ALL">All workspaces</option>{wsOptions.map((k) => <option key={k} value={k}>{d.workspaceName(k)}</option>)}</select></label>
+        <label className="fpair"><span className="muted">Lakehouse</span>
+          <select value={lh} onChange={(e) => { setLh(e.target.value); setDs('ALL'); setRule('ALL'); }}>
+            <option value="ALL">All lakehouses</option>{lhOptions.map((k) => <option key={k} value={k}>{k}</option>)}</select></label>
+        <label className="fpair"><span className="muted">Dataset</span>
+          <select value={ds} onChange={(e) => { setDs(e.target.value); setRule('ALL'); }} style={{ maxWidth: 220 }}>{['ALL', ...inScope.map((x) => x.dataset_id)].map((k) => <option key={k} value={k}>{k === 'ALL' ? 'All datasets' : k}</option>)}</select></label>
+        <label className="fpair"><span className="muted">Severity</span>
+          <select value={severity} onChange={(e) => { setSeverity(e.target.value); setRule('ALL'); }}>
+            <option value="ALL">All severities</option>{['Critical', 'Warning', 'Info'].map((k) => <option key={k}>{k}</option>)}</select></label>
+        <label className="fpair"><span className="muted">Rule</span>
+          <select value={rule} onChange={(e) => setRule(e.target.value)}><option value="ALL">All rules</option>{rulesWithQ.map((k) => <option key={k}>{k}</option>)}</select></label>
+        <label className="fpair"><span className="muted">Assigned</span>
+          <select value={assigned} onChange={(e) => setAssigned(e.target.value)} aria-label="Assigned to" style={{ maxWidth: 190 }}>
+            <option value="ALL">Anyone</option>
+            <option value="ME" disabled={!me}>Assigned to me ({mine})</option>
+            <option value="NONE">Unassigned</option>
+            {assigneesInScope.map(([email, name]) => <option key={email} value={email}>{name}</option>)}
+          </select></label>
+      </div>
+      <div className="toolbar qsummary">
         <span className="muted">{total.toLocaleString()} records in quarantine · {list.length.toLocaleString()} shown below · {fixed} marked fixed</span>
+        <span style={{ flex: 1 }} />
         <button className="btn sm" onClick={() => void applyEditsNow(d.toast, d.reload)}>Apply edits now</button>
       </div>
       {msg && <div className="banner" role="status">{msg}</div>}
       {assignErr && <div className="banner" role="status">Assignments could not be read: {assignErr}</div>}
-      <div className="card" style={{ padding: 0 }}>
+      <div className="card qtable" style={{ padding: 0 }}>
         <table><thead><tr><th>Status</th><th>Record key</th><th>Dataset</th><th>Rule</th><th>Severity</th><th>Reason</th><th>Record</th><th>Assigned to</th><th>Actions</th></tr></thead>
           <tbody>
             {list.map((q, i) => {
@@ -189,8 +192,11 @@ export function QuarantineView() {
               return (
                 <tr key={`${rk(q)}#${i}`}>{/* a uniqueness rule quarantines every row of a duplicated key */}
                   <td><Badge cls={st}>{st}</Badge>{pending[rk(q)] && <span className="muted" style={{ fontSize: 11 }}> pending sync</span>}</td>
-                  <td className="mono"><b>{q.record_key}</b></td><td>{q.dataset_id}</td><td>{q.rule_id}</td><td><Badge cls={sev(q)}>{sev(q)}</Badge></td><td>{q.failure_reason}</td>
-                  <td className="mono" style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><button className="link mono" onClick={() => view(q)}>{preview || 'view'}</button></td>
+                  <td className="mono nowrap"><b>{q.record_key}</b></td>
+                  <td className="clip" title={q.dataset_id}>{q.dataset_id}</td>
+                  <td className="nowrap">{q.rule_id}</td><td><Badge cls={sev(q)}>{sev(q)}</Badge></td>
+                  <td className="reason">{q.failure_reason}</td>
+                  <td className="mono clip" style={{ maxWidth: 190 }} title={preview}><button className="link mono" onClick={() => view(q)}>{preview || 'view'}</button></td>
                   <td>{assignCell(q)}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {st === 'New' || st === 'In review'
