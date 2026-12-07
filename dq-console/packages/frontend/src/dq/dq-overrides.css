@@ -126,6 +126,8 @@ body { margin: 0; }
 .modal .suggest-box { background: var(--brandSoft, #ebf3fc); border: 1px solid var(--brand, #0f6cbd); border-radius: 6px; padding: 12px 14px; margin-top: 12px; font-size: 13px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .qtable td:last-child { white-space: nowrap; }
+.qtable :is(th, td) { padding-left: 10px; padding-right: 10px; }
+.assign-sel { width: 150px; border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; background-color: #fff; font-size: 12px; }
 .qtable td:last-child .btn.sm { padding: 3px 8px; margin: 1px 0; }
 /* the quarantine table is the widest in the app: let that page use the full window width (other pages keep their 1400px column) */
 .content:has(.qtable) { max-width: none; }

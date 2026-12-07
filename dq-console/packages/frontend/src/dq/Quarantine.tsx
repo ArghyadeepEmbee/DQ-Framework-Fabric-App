@@ -141,7 +141,7 @@ export function QuarantineView() {
     return (
       <select value={cur} disabled={busyKey === ak(q)} onChange={(e) => void assign(q, e.target.value)} aria-label={`Assign ${q.record_key || '(empty key)'} of ${q.rule_id}`}
         title={m.groups ? `${m.groups} group${m.groups === 1 ? '' : 's'} with access not listed: assign to a person` : 'People with access to this dataset\'s workspace'}
-        style={{ width: 170, border: '1px solid var(--line)', borderRadius: 4, padding: '3px 6px', background: '#fff', fontSize: 12 }}>
+        className="assign-sel">
         <option value="">Unassigned</option>
         {cur && !known && <option value={cur}>{assignments[ak(q)]?.assignedToName || cur} (no access now)</option>}
         {m.list.map((x) => <option key={x.email} value={x.email}>{x.name}{x.email === me ? ' (me)' : ''}</option>)}
