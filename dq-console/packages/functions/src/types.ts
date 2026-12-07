@@ -83,7 +83,23 @@ export type AppFunctionsSchema = {
   };
   workspaceAccess: {
     input: { workspaceId: string };
-    output: { principals: { id: string; name: string; email: string; type: string; role: string; permissions: string[] }[]; canManage: boolean; error: string };
+    output: { principals: { id: string; name: string; email: string; type: string; role: string; permissions: string[] }[]; canManage: boolean; myRole: string; error: string };
+  };
+  setWorkspaceRole: {
+    input: { workspaceId: string; action: string; principal: string; principalType: string; role: string };
+    output: { ok: boolean; message: string };
+  };
+  setModelAccess: {
+    input: { workspaceId: string; datasetId: string; email: string; right: string; isNew: boolean };
+    output: { ok: boolean; message: string };
+  };
+  listDataAccessRoles: {
+    input: { workspaceId: string; lakehouseId: string };
+    output: { enabled: boolean; error: string; roles: { name: string; paths: string[]; actions: string[]; members: string[]; itemMembers: string[] }[]; paths: string[] };
+  };
+  saveDataAccessRole: {
+    input: { workspaceId: string; lakehouseId: string; originalName: string; name: string; paths: string[]; memberIds: string[]; remove: boolean };
+    output: { ok: boolean; message: string };
   };
   itemAccess: {
     input: { workspaceId: string; itemId: string; itemType: string };

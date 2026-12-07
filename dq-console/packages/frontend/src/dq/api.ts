@@ -360,6 +360,14 @@ export type GovAccess = Awaited<ReturnType<typeof workspaceAccess>>;
 export type GovPrincipal = GovAccess['principals'][number];
 export const workspaceAccess = async (workspaceId: string) => (await fns()).workspaceAccess.invoke({ workspaceId });
 export const itemAccess = async (workspaceId: string, itemId: string, itemType: string) => (await fns()).itemAccess.invoke({ workspaceId, itemId, itemType });
+export const setWorkspaceRole = async (workspaceId: string, action: 'add' | 'update' | 'remove', principal: string, principalType: string, role: string) =>
+  (await fns()).setWorkspaceRole.invoke({ workspaceId, action, principal, principalType, role });
+export const setModelAccess = async (workspaceId: string, datasetId: string, email: string, right: string, isNew: boolean) =>
+  (await fns()).setModelAccess.invoke({ workspaceId, datasetId, email, right, isNew });
+export type DataRoles = Awaited<ReturnType<typeof listDataAccessRoles>>;
+export const listDataAccessRoles = async (workspaceId: string, lakehouseId: string) => (await fns()).listDataAccessRoles.invoke({ workspaceId, lakehouseId });
+export const saveDataAccessRole = async (workspaceId: string, lakehouseId: string, originalName: string, name: string, paths: string[], memberIds: string[], remove: boolean) =>
+  (await fns()).saveDataAccessRole.invoke({ workspaceId, lakehouseId, originalName, name, paths, memberIds, remove });
 export type Suggestion = Awaited<ReturnType<typeof listSuggestions>>[number];
 export const listSuggestions = async () => (await fns()).listSuggestions.invoke();
 export const listWorkspaces = async () => (await fns()).listWorkspaces.invoke();

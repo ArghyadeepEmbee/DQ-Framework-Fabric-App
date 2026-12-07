@@ -8,7 +8,7 @@ import { useDq } from './store';
 import { Badge, ErrorCard, Loading } from './ui';
 
 const DAYS = [1, 7, 30, 90, 365];
-const AREAS = ['Datasets', 'Rules', 'Run', 'Schedule', 'Quarantine', 'Settings', 'Alerts'];
+const AREAS = ['Datasets', 'Rules', 'Run', 'Schedule', 'Quarantine', 'Settings', 'Alerts', 'Governance'];
 const when = (ms: number) => new Date(ms).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const outcomeCls = (o: string) => (o === 'Applied' || o === 'Completed' ? 'pass' : o === 'Refused' || o === 'Failed' ? 'fail' : 'neutral');
 

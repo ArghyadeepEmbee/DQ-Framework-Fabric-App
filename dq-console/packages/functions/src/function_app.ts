@@ -70,7 +70,7 @@ function callerEmail(ctx: Ctx): string {
   return email;
 }
 
-const AUDIT_AREAS = ['Datasets', 'Rules', 'Run', 'Schedule', 'Quarantine', 'Settings', 'Alerts'];
+const AUDIT_AREAS = ['Datasets', 'Rules', 'Run', 'Schedule', 'Quarantine', 'Settings', 'Alerts', 'Governance'];
 /** Writes one audit row stamped with the verified caller. Never throws: an audit failure must not undo the action. */
 async function audit(ctx: Ctx, area: string, action: string, target: string, details: string, outcome: string): Promise<boolean> {
   try {
@@ -361,6 +361,12 @@ udf.func(
   'listLakehouseTables',
   async (workspaceId: string, lakehouseId: string, ctx: Ctx): Promise<{ schema: string; table: string }[]> => {
     assertBrowsable(workspaceId);
+    return lakehouseTables(ctx, workspaceId, lakehouseId);
+  },
+  [],
+);
+
+async function lakehouseTables(ctx: Ctx, workspaceId: string, lakehouseId: string): Promise<{ schema: string; table: string }[]> {
     if (!/^[0-9a-fA-F-]{36}$/.test(lakehouseId)) throw new Error('lakehouseId must be a GUID');
     const api = await fabric(ctx, `/workspaces/${workspaceId}/lakehouses/${lakehouseId}/tables`);
     if (api.ok) {
@@ -380,9 +386,7 @@ udf.func(
       for (const table of await list(`${lakehouseId}/Tables/${schema}`)) out.push({ schema, table });
     }
     return out;
-  },
-  [],
-);
+}
 
 // ---------------------------------------------------------------- who am I, audit log
 /** The signed-in user (platform-verified email). */
@@ -396,7 +400,7 @@ udf.func(
 udf.func(
   'logAudit',
   async (area: string, action: string, target: string, details: string, outcome: string, datasetId: string, ctx: Ctx): Promise<{ ok: boolean; alert: string }> => {
-    if (!AUDIT_AREAS.includes(area) || area === 'Alerts') throw new Error(`area must be one of ${AUDIT_AREAS.filter((a) => a !== 'Alerts').join(', ')}`);
+    if (!AUDIT_AREAS.includes(area) || area === 'Alerts' || area === 'Governance') throw new Error(`area must be one of ${AUDIT_AREAS.filter((a) => a !== 'Alerts' && a !== 'Governance').join(', ')}`);
     if (!action.trim()) throw new Error('action is required');
     const ok = await audit(ctx, area, action, target, details, outcome);
     // rule changes and quarantine reviews/fixes/accepts alert the dataset's data owner and data engineers by e-mail
@@ -491,12 +495,12 @@ async function pool<T, R>(items: T[], n: number, f: (x: T) => Promise<R>): Promi
   return out;
 }
 /** Who the Fabric token belongs to (decoded only to show it; Fabric itself enforces access). */
-function tokenIdentity(token: string): { upn: string; isUser: boolean } {
+function tokenIdentity(token: string): { upn: string; isUser: boolean; tid: string; oid: string } {
   try {
     const p = JSON.parse(Buffer.from(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')) as Record<string, string>;
     const upn = p.upn || p.unique_name || p.preferred_username || '';
-    return { upn: upn.toLowerCase(), isUser: !!upn };
-  } catch { return { upn: '', isUser: false }; }
+    return { upn: upn.toLowerCase(), isUser: !!upn, tid: p.tid ?? '', oid: p.oid ?? '' };
+  } catch { return { upn: '', isUser: false, tid: '', oid: '' }; }
 }
 async function fabricAll<T>(ctx: Ctx, path: string, key = 'value'): Promise<T[]> {
   const out: T[] = [];
@@ -627,20 +631,177 @@ function assertGuid(...ids: string[]): void {
 /** Everyone with a role in a workspace (users, groups, service principals). Fabric decides whether the caller may see it. */
 udf.func(
   'workspaceAccess',
-  async (workspaceId: string, ctx: Ctx): Promise<{ principals: GovPrincipal[]; canManage: boolean; error: string }> => {
+  async (workspaceId: string, ctx: Ctx): Promise<{ principals: GovPrincipal[]; canManage: boolean; myRole: string; error: string }> => {
     assertGuid(workspaceId);
-    type RA = { id: string; role: string; principal: { id: string; displayName?: string; type: string; userDetails?: { userPrincipalName?: string }; groupDetails?: { email?: string }; servicePrincipalDetails?: { aadAppId?: string } } };
     try {
-      const all = await fabricAll<RA>(ctx, `/workspaces/${workspaceId}/roleAssignments`);
-      const principals = all.map((a) => ({ id: a.principal.id, name: a.principal.displayName || a.principal.userDetails?.userPrincipalName || a.principal.id,
-        email: (a.principal.userDetails?.userPrincipalName || a.principal.groupDetails?.email || '').toLowerCase(), type: a.principal.type, role: a.role, permissions: [] }))
-        .sort((a, b) => ['Admin', 'Member', 'Contributor', 'Viewer'].indexOf(a.role) - ['Admin', 'Member', 'Contributor', 'Viewer'].indexOf(b.role) || a.name.localeCompare(b.name));
+      const principals = await roleAssignments(ctx, workspaceId);
       const me = callerEmail(ctx);
-      const mine = principals.find((p) => p.email === me);
-      return { principals, canManage: mine?.role === 'Admin', error: '' };
+      const myRole = principals.find((p) => p.email === me)?.role ?? '';
+      return { principals, canManage: myRole === 'Admin' || myRole === 'Member', myRole, error: '' };
     } catch (e) {
-      return { principals: [], canManage: false, error: (e as Error).message.includes('403') ? 'Your workspace role does not allow reading who has access.' : (e as Error).message };
+      return { principals: [], canManage: false, myRole: '', error: (e as Error).message.includes('403') ? 'Your workspace role does not allow reading who has access.' : (e as Error).message };
     }
+  },
+  [],
+);
+
+const ROLES = ['Admin', 'Member', 'Contributor', 'Viewer'];
+async function roleAssignments(ctx: Ctx, workspaceId: string): Promise<GovPrincipal[]> {
+  type RA = { id: string; role: string; principal: { id: string; displayName?: string; type: string; userDetails?: { userPrincipalName?: string }; groupDetails?: { email?: string } } };
+  const all = await fabricAll<RA>(ctx, `/workspaces/${workspaceId}/roleAssignments`);
+  return all.map((a) => ({ id: a.id || a.principal.id, name: a.principal.displayName || a.principal.userDetails?.userPrincipalName || a.principal.id,
+    email: (a.principal.userDetails?.userPrincipalName || a.principal.groupDetails?.email || '').toLowerCase(), type: a.principal.type, role: a.role, permissions: [] }))
+    .sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name));
+}
+async function failText(r: Response): Promise<string> {
+  const t = await r.text();
+  try { const j = JSON.parse(t) as { message?: string; error?: { message?: string; code?: string }; errorCode?: string }; return `HTTP ${r.status}: ${j.message || j.error?.message || j.error?.code || j.errorCode || t.slice(0, 200)}`; } catch { return `HTTP ${r.status}: ${t.slice(0, 200)}`; }
+}
+
+/**
+ * Adds, changes or removes a workspace role. People are added by e-mail (Power BI groups API); groups and apps by their
+ * Entra object id. Fabric enforces who may do this (Admins for any role, Members for Member and below).
+ * Refuses to remove or demote the last Admin. Every attempt is written to the audit log.
+ */
+udf.func(
+  'setWorkspaceRole',
+  async (workspaceId: string, action: string, principal: string, principalType: string, role: string, ctx: Ctx): Promise<{ ok: boolean; message: string }> => {
+    assertGuid(workspaceId);
+    if (!['add', 'update', 'remove'].includes(action)) throw new Error('action must be add, update or remove');
+    if (action !== 'remove' && !ROLES.includes(role)) throw new Error(`role must be one of ${ROLES.join(', ')}`);
+    const who = String(principal ?? '').trim();
+    const isEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(who);
+    if (!isEmail && !GUID.test(who)) throw new Error('Enter an e-mail address, or the object id of a group or app');
+    const ws = (await (await fabric(ctx, `/workspaces/${workspaceId}`)).json().catch(() => ({}))) as { displayName?: string };
+    const target = `${ws.displayName ?? workspaceId} · ${who}`;
+    const current = await roleAssignments(ctx, workspaceId);
+    const existing = current.find((p) => p.id.toLowerCase() === who.toLowerCase() || (!!p.email && p.email === who.toLowerCase()));
+    const admins = current.filter((p) => p.role === 'Admin').length;
+    if (existing?.role === 'Admin' && admins <= 1 && (action === 'remove' || role !== 'Admin')) {
+      return { ok: false, message: 'This is the only Admin of the workspace. Add another Admin first.' };
+    }
+    let res: Response;
+    if (action === 'add' && existing) return { ok: false, message: `${who} already has the ${existing.role} role. Change the role instead.` };
+    if (action !== 'add' && !existing) return { ok: false, message: `${who} has no role in this workspace.` };
+    if (action === 'add') {
+      res = isEmail
+        ? await pbi(ctx, `/groups/${workspaceId}/users`, { method: 'POST', body: JSON.stringify({ emailAddress: who, groupUserAccessRight: role }) })
+        : await fabric(ctx, `/workspaces/${workspaceId}/roleAssignments`, { method: 'POST', body: JSON.stringify({ principal: { id: who, type: ['User', 'Group', 'ServicePrincipal'].includes(principalType) ? principalType : 'Group' }, role }) });
+    } else if (action === 'update') {
+      res = await fabric(ctx, `/workspaces/${workspaceId}/roleAssignments/${existing!.id}`, { method: 'PATCH', body: JSON.stringify({ role }) });
+    } else {
+      res = await fabric(ctx, `/workspaces/${workspaceId}/roleAssignments/${existing!.id}`, { method: 'DELETE' });
+    }
+    const ok = res.ok;
+    const msg = ok ? '' : await failText(res);
+    const verb = action === 'add' ? `Workspace role added: ${role}` : action === 'update' ? `Workspace role changed: ${existing!.role} → ${role}` : `Workspace role removed: ${existing!.role}`;
+    await audit(ctx, 'Governance', verb, target, ok ? '' : msg, ok ? 'Completed' : 'Failed');
+    memberCache.delete(workspaceId);
+    return { ok, message: ok ? `${verb} for ${existing?.name ?? who}.` : `Fabric refused the change (${msg}).` };
+  },
+  [],
+);
+
+const MODEL_RIGHTS = ['Read', 'ReadReshare', 'ReadExplore', 'ReadReshareExplore', 'None'];
+/** Grants, changes or removes (right = None) a person's direct access to a semantic model. Audited. */
+udf.func(
+  'setModelAccess',
+  async (workspaceId: string, datasetId: string, email: string, right: string, isNew: boolean, ctx: Ctx): Promise<{ ok: boolean; message: string }> => {
+    assertGuid(workspaceId, datasetId);
+    const who = String(email ?? '').trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(who)) throw new Error('Enter the person\'s e-mail address');
+    if (!MODEL_RIGHTS.includes(right) || (isNew && right === 'None')) throw new Error(`right must be one of ${MODEL_RIGHTS.join(', ')}`);
+    const res = await pbi(ctx, `/groups/${workspaceId}/datasets/${datasetId}/users`, {
+      method: isNew ? 'POST' : 'PUT', body: JSON.stringify({ identifier: who, principalType: 'User', datasetUserAccessRight: right }) });
+    const ds = await pbi(ctx, `/groups/${workspaceId}/datasets/${datasetId}`);
+    const name = ds.ok ? ((await ds.json()) as { name?: string }).name ?? datasetId : datasetId;
+    const ok = res.ok;
+    const msg = ok ? '' : await failText(res);
+    const verb = right === 'None' ? 'Model access removed' : isNew ? `Model access granted: ${right}` : `Model access changed: ${right}`;
+    await audit(ctx, 'Governance', verb, `${name} · ${who}`, msg, ok ? 'Completed' : 'Failed');
+    return { ok, message: ok ? `${verb} for ${who}.` : `Power BI refused the change (${msg}).` };
+  },
+  [],
+);
+
+// ---------------------------------------------------------------- OneLake data access roles (lakehouse "Manage OneLake security")
+type RawRole = { name: string; decisionRules?: { effect?: string; permission?: { attributeName: string; attributeValueIncludedIn: string[] }[] }[];
+  members?: { microsoftEntraMembers?: { tenantId: string; objectId: string; objectType?: string }[]; fabricItemMembers?: { itemAccess: string[]; sourcePath: string }[] } } & Record<string, unknown>;
+type DataRole = { name: string; paths: string[]; actions: string[]; members: string[]; itemMembers: string[] };
+const rolePaths = (r: RawRole) => (r.decisionRules ?? []).flatMap((d) => (d.permission ?? []).filter((p) => p.attributeName === 'Path').flatMap((p) => p.attributeValueIncludedIn));
+const roleActions = (r: RawRole) => (r.decisionRules ?? []).flatMap((d) => (d.permission ?? []).filter((p) => p.attributeName === 'Action').flatMap((p) => p.attributeValueIncludedIn));
+
+async function readRoles(ctx: Ctx, workspaceId: string, lakehouseId: string): Promise<{ ok: boolean; roles: RawRole[]; etag: string; error: string }> {
+  const r = await fabric(ctx, `/workspaces/${workspaceId}/items/${lakehouseId}/dataAccessRoles`);
+  if (!r.ok) {
+    const msg = await failText(r);
+    return { ok: false, roles: [], etag: '', error: /not enabled|NotEnabled|FeatureNotAvailable|OneLakeSecurity/i.test(msg)
+      ? 'OneLake security is not turned on for this lakehouse. Turn it on in Fabric (lakehouse → Manage OneLake security) first.' : msg };
+  }
+  return { ok: true, roles: ((await r.json()) as { value?: RawRole[] }).value ?? [], etag: r.headers.get('etag') ?? '', error: '' };
+}
+
+/** The lakehouse's OneLake data access roles, its table paths, and whether the caller may change them. */
+udf.func(
+  'listDataAccessRoles',
+  async (workspaceId: string, lakehouseId: string, ctx: Ctx): Promise<{ enabled: boolean; error: string; roles: DataRole[]; paths: string[] }> => {
+    assertGuid(workspaceId, lakehouseId);
+    const cur = await readRoles(ctx, workspaceId, lakehouseId);
+    let paths: string[] = [];
+    try {
+      const api = await fabric(ctx, `/workspaces/${workspaceId}/lakehouses/${lakehouseId}/tables`);
+      if (api.ok) paths = (((await api.json()) as { data?: { name: string }[] }).data ?? []).map((t) => `/Tables/${t.name}`);
+      else paths = (await lakehouseTables(ctx, workspaceId, lakehouseId)).map((t) => `/Tables/${t.schema}/${t.table}`);
+    } catch { paths = []; }
+    return { enabled: cur.ok, error: cur.error, paths: paths.sort(),
+      roles: cur.roles.map((r) => ({ name: r.name, paths: rolePaths(r), actions: roleActions(r),
+        members: (r.members?.microsoftEntraMembers ?? []).map((m) => m.objectId), itemMembers: (r.members?.fabricItemMembers ?? []).map((m) => `${m.sourcePath} (${m.itemAccess.join(', ')})`) })) };
+  },
+  [],
+);
+
+/**
+ * Creates, changes or deletes one OneLake data access role. Reads all roles, changes only the named one (other roles and
+ * any settings the app does not manage are kept), and writes them back with the version it read (If-Match). Audited.
+ */
+udf.func(
+  'saveDataAccessRole',
+  async (workspaceId: string, lakehouseId: string, originalName: string, name: string, paths: string[], memberIds: string[], remove: boolean, ctx: Ctx): Promise<{ ok: boolean; message: string }> => {
+    assertGuid(workspaceId, lakehouseId);
+    const roleName = String(name ?? '').trim();
+    if (!remove && !/^[A-Za-z][A-Za-z0-9]{0,127}$/.test(roleName)) throw new Error('Role name: letters and digits only, starting with a letter (no spaces)');
+    const cleanPaths = [...new Set((paths ?? []).map((p) => String(p).trim()).filter(Boolean))];
+    if (!remove && !cleanPaths.length) throw new Error('Pick at least one table or folder (or * for the whole lakehouse)');
+    if (cleanPaths.some((p) => p !== '*' && !/^\/(Tables|Files)(\/[^/]+)*$/.test(p))) throw new Error('Paths must be *, /Tables/... or /Files/...');
+    const ids = [...new Set((memberIds ?? []).map(String))];
+    assertGuid(...ids);
+    const tid = tokenIdentity(ctx.Tokens.Fabric).tid;
+    if (!tid) throw new Error('Could not read the tenant id from the sign-in');
+    const cur = await readRoles(ctx, workspaceId, lakehouseId);
+    if (!cur.ok) return { ok: false, message: cur.error };
+    const roles = [...cur.roles];
+    const idx = roles.findIndex((r) => r.name.toLowerCase() === String(originalName || roleName).toLowerCase());
+    if (!originalName && idx >= 0 && !remove) return { ok: false, message: `A role named ${roleName} already exists.` };
+    if (remove) {
+      if (idx < 0) return { ok: false, message: 'The role no longer exists.' };
+      roles.splice(idx, 1);
+    } else {
+      const base: RawRole = idx >= 0 ? roles[idx] : { name: roleName };
+      const keepItemMembers = base.members?.fabricItemMembers ?? [];
+      const next: RawRole = { ...base, name: roleName,
+        decisionRules: [{ effect: 'Permit', permission: [{ attributeName: 'Path', attributeValueIncludedIn: cleanPaths }, { attributeName: 'Action', attributeValueIncludedIn: ['Read'] }] }],
+        members: { ...(base.members ?? {}), microsoftEntraMembers: ids.map((objectId) => ({ tenantId: tid, objectId })), ...(keepItemMembers.length ? { fabricItemMembers: keepItemMembers } : {}) } };
+      if (idx >= 0) roles[idx] = next; else roles.push(next);
+    }
+    const res = await fabric(ctx, `/workspaces/${workspaceId}/items/${lakehouseId}/dataAccessRoles`, {
+      method: 'PUT', body: JSON.stringify({ value: roles }), headers: cur.etag ? { 'If-Match': cur.etag } : {} });
+    const ok = res.ok;
+    const msg = ok ? '' : res.status === 412 ? 'Someone else changed the roles meanwhile; reload and try again.' : await failText(res);
+    const verb = remove ? 'OneLake role deleted' : idx >= 0 ? 'OneLake role changed' : 'OneLake role created';
+    const lh = await fabric(ctx, `/workspaces/${workspaceId}/items/${lakehouseId}`);
+    const lhName = lh.ok ? ((await lh.json()) as { displayName?: string }).displayName ?? lakehouseId : lakehouseId;
+    await audit(ctx, 'Governance', verb, `${lhName} · ${remove ? originalName : roleName}`, ok ? (remove ? '' : `${cleanPaths.join(', ')} · ${ids.length} member(s)`) : msg, ok ? 'Completed' : 'Failed');
+    return { ok, message: ok ? `${verb}: ${remove ? originalName : roleName}.` : `Fabric refused the change (${msg}).` };
   },
   [],
 );
