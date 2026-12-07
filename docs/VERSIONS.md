@@ -34,8 +34,9 @@ The zip name `v3_run_history` is a leftover from when the backup was taken. It h
 
 ## Branches
 
-- `main`: the latest version (v3), merged from `v2-dev` on 2026-12-02. Older versions are the tags above.
-- `v2-dev`: working branch for v2 and v3; same content as `main` after the merge.
+- `main`: the latest released state. Merged from `v2-dev` on 2026-12-02 and again on 2026-12-07 (commit c234c11, the app as published in DQ-Dev on 2026-12-06: theme picker, schedule switch, run date and time). Older versions are the tags above.
+- `v2-dev`: working branch for v2 and v3, closed on 2026-12-07; same content as `main` at c234c11.
+- `v3-dev`: working branch from 2026-12-07 on. A full copy of `v2-dev` at c234c11 (tag `v3-dev-start-2026-12-07` marks the starting point). New work goes here.
 
 ## Privacy
 
