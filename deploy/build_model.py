@@ -28,7 +28,11 @@ TABLES = {
                   "distinct_count bigint, min_value string, max_value string, top_values string, top_patterns string, profiled_at timestamp",
     "dq_config_log": "log_ts timestamp, source string, edit_id int, item_key string, outcome string, message string",
     "dq_check_catalogue": "dimension string, check_type string, level string, description string, params_example string, "
-                          "default_threshold string, default_severity string",
+                          "default_threshold string, default_severity string, data_stage string",
+    # standard rule library per data stage, written by nb_dq_standard_rules; the DQ app picks rules from it when onboarding
+    "dq_standard_rule": "std_rule_id string, data_stage string, sort_order int, rule_name string, check_type string, dimension string, "
+                        "scope string, column_types string, params_json string, inputs string, threshold_pct double, severity string, "
+                        "description string, is_active boolean",
 }
 
 # The headline measures use the SAME definition as the DQ console: the latest run of each dataset (not the latest day),

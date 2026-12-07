@@ -22,8 +22,10 @@ const TARGETS: Record<string, { id: string; jobType: 'Pipeline' | 'RunNotebook';
     jobType: 'RunNotebook',
     params: ['dataset_id', 'pipeline_run_id', 'load_filter', 'as_of_ts', 'fail_on_critical'],
   },
-  nb_dq_profile: { id: '5fe519b3-3ad4-4ecd-8856-060f89909869', jobType: 'RunNotebook', params: ['dataset_id'] },
+  nb_dq_profile: { id: '5fe519b3-3ad4-4ecd-8856-060f89909869', jobType: 'RunNotebook', params: ['dataset_id', 'workspace_id', 'lakehouse_id', 'schema_name', 'table_name'] }, // location = profile before registering
   nb_dq_config_sync: { id: '', jobType: 'RunNotebook', params: [] }, // id resolved by name below
+  // checks several datasets in ONE Spark session, then rebuilds the reporting tables (the app's "Run selected")
+  nb_dq_run_selected: { id: '', jobType: 'RunNotebook', params: ['dataset_ids', 'load_date', 'as_of_ts', 'pipeline_run_id'] },
   nb_dq_reporting: { id: '', jobType: 'RunNotebook', params: [] }, // rebuilds the score tables after app-started runs
 };
 
@@ -99,6 +101,67 @@ udf.func(
       endTimeUtc: j.endTimeUtc ?? '',
       failureMessage: j.failureReason?.message ?? '',
     };
+  },
+  [],
+);
+
+// Pipelines whose Fabric schedule the console may read and switch on/off. Only `enabled` is ever changed:
+// the repeat, times, time zone and dates are sent back exactly as Fabric returned them.
+const SCHEDULABLE = ['pl_dq_orchestrator'];
+type FabricSchedule = {
+  id: string;
+  enabled: boolean;
+  configuration: {
+    type?: string; startDateTime?: string; endDateTime?: string; localTimeZoneId?: string;
+    times?: string[]; weekdays?: string[]; interval?: number;
+  };
+};
+type ScheduleInfo = {
+  id: string; enabled: boolean; type: string; times: string[]; weekdays: string[]; interval: number;
+  timeZone: string; startDateTime: string; endDateTime: string;
+};
+const toInfo = (s: FabricSchedule): ScheduleInfo => ({
+  id: s.id,
+  enabled: !!s.enabled,
+  type: s.configuration?.type ?? '',
+  times: s.configuration?.times ?? [],
+  weekdays: s.configuration?.weekdays ?? [],
+  interval: s.configuration?.interval ?? 0,
+  timeZone: s.configuration?.localTimeZoneId ?? '',
+  startDateTime: s.configuration?.startDateTime ?? '',
+  endDateTime: s.configuration?.endDateTime ?? '',
+});
+async function schedulable(ctx: Ctx, target: string) {
+  if (!SCHEDULABLE.includes(target)) throw new Error(`The schedule of '${target}' cannot be changed from the console`);
+  const t = await resolveTarget(ctx, target);
+  return `/workspaces/${WORKSPACE_ID}/items/${t.id}/jobs/${t.jobType}/schedules`;
+}
+
+/** The Fabric schedules of an allow-listed pipeline (usually one). */
+udf.func(
+  'getSchedules',
+  async (target: string, ctx: Ctx): Promise<ScheduleInfo[]> => {
+    const res = await fabric(ctx, await schedulable(ctx, target));
+    if (!res.ok) throw new Error(`Could not read the schedule of ${target}: HTTP ${res.status} ${await res.text()}`);
+    return (((await res.json()) as { value?: FabricSchedule[] }).value ?? []).map(toInfo);
+  },
+  [],
+);
+
+/** Switches one schedule of an allow-listed pipeline on or off. Everything else in the schedule stays as it is. */
+udf.func(
+  'setScheduleEnabled',
+  async (target: string, scheduleId: string, enabled: boolean, ctx: Ctx): Promise<ScheduleInfo> => {
+    if (!/^[0-9a-fA-F-]{36}$/.test(scheduleId)) throw new Error('scheduleId must be a GUID');
+    const path = `${await schedulable(ctx, target)}/${scheduleId}`;
+    const cur = await fabric(ctx, path);
+    if (!cur.ok) throw new Error(`Could not read the schedule: HTTP ${cur.status} ${await cur.text()}`);
+    const s = (await cur.json()) as FabricSchedule;
+    const res = await fabric(ctx, path, { method: 'PATCH', body: JSON.stringify({ enabled: !!enabled, configuration: s.configuration }) });
+    if (!res.ok) throw new Error(`Fabric refused to ${enabled ? 'turn on' : 'turn off'} the schedule: HTTP ${res.status} ${await res.text()}`);
+    // read it back so the app shows what Fabric really holds
+    const after = await fabric(ctx, path);
+    return toInfo(after.ok ? ((await after.json()) as FabricSchedule) : { ...s, enabled: !!enabled });
   },
   [],
 );

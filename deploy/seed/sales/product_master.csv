@@ -1,0 +1,288 @@
+product_id,product_name,category,sub_category,brand,unit_price,cost_price,gst_pct,launch_date,is_active,load_ts
+P0001,Xiaomi Mobile Classic 11,Electronics,Mobiles,Xiaomi,84019.00,47095.43,28,2023-09-17,true,2026-11-01 05:00:00
+P0002,Samsung Mobile Prime 62,Electronics,Mobiles,Samsung,9599.00,6743.02,18,2024-02-21,true,2026-11-01 05:00:00
+P0003,OnePlus Mobile Pro 33,Electronics,Mobiles,OnePlus,44829.00,28465.59,5,2025-04-13,true,2026-11-01 05:00:00
+P0004,Apple Mobile Pro 62,Electronics,Mobiles,Apple,87739.00,67910.77,5,2023-12-09,true,2026-11-01 05:00:00
+P0005,Realme Mobile Prime 80,Electronics,Mobiles,Realme,79659.00,49550.38,18,2025-11-25,true,2026-11-01 05:00:00
+P0006,Apple Mobile Prime 94,Electronics,Mobiles,Apple,26029.00,20215.27,5,2023-12-28,true,2026-11-01 05:00:00
+P0007,Apple Mobile Pro 47,Electronics,Mobiles,Apple,30149.00,19174.61,18,2026-05-02,true,2026-11-01 05:00:00
+P0008,OnePlus Mobile Classic 74,Electronics,Mobiles,OnePlus,40429.00,25640.40,28,2025-03-06,true,2026-11-01 05:00:00
+P0009,Xiaomi Mobile Max 74,Electronics,Mobiles,Xiaomi,12299.00,8208.32,18,2024-02-09,true,2026-11-01 05:00:00
+P0010,OnePlus Mobile Classic 68,Electronics,Mobiles,OnePlus,47479.00,30858.45,5,2026-01-31,true,2026-11-01 05:00:00
+P0011,Xiaomi Mobile Max 83,Electronics,Mobiles,Xiaomi,37459.00,22353.78,28,2025-09-22,true,2026-11-01 05:00:00
+P0012,Xiaomi Mobile Prime 48,Electronics,Mobiles,Xiaomi,21949.00,12998.21,12,2025-09-29,true,2026-11-01 05:00:00
+P0013,Xiaomi Mobile Max 11,Electronics,Mobiles,Xiaomi,34389.00,20251.64,28,2025-04-13,true,2026-11-01 05:00:00
+P0014,Apple Mobile Plus 54,Electronics,Mobiles,Apple,60599.00,35607.17,18,2023-08-26,true,2026-11-01 05:00:00
+P0015,OnePlus Mobile Neo 48,Electronics,Mobiles,OnePlus,64989.00,41585.85,5,2025-03-12,true,2026-11-01 05:00:00
+P0016,Samsung Mobile Neo 62,Electronics,Mobiles,Samsung,27779.00,21806.88,5,2026-08-22,true,2026-11-01 05:00:00
+P0017,Apple Mobile Lite 80,Electronics,Mobiles,Apple,74939.00,54647.26,18,2026-07-11,true,2026-11-01 05:00:00
+P0018,Realme Mobile Classic 13,Electronics,Mobiles,Realme,83269.00,54586.84,5,2026-10-04,true,2026-11-01 05:00:00
+P0019,OnePlus Mobile Plus 54,Electronics,Mobiles,OnePlus,37549.00,24755.03,18,2024-02-14,true,2026-11-01 05:00:00
+P0020,Dell Laptop Neo 79,Electronics,Laptops,Dell,89389.00,58744.93,28,2025-09-16,true,2026-11-01 05:00:00
+P0021,HP Laptop Classic 53,Electronics,Laptops,HP,63869.00,42845.15,5,2024-11-23,true,2026-11-01 05:00:00
+P0022,HP Laptop Neo 94,Electronics,Laptops,HP,111839.00,69510.10,18,2023-10-02,true,2026-11-01 05:00:00
+P0023,Lenovo Laptop Max 51,Electronics,Laptops,Lenovo,41049.00,26532.51,28,2023-12-18,true,2026-11-01 05:00:00
+P0024,Asus Laptop Neo 73,Electronics,Laptops,Asus,110709.00,61027.33,28,2026-06-20,true,2026-11-01 05:00:00
+P0025,Asus Laptop Pro 41,Electronics,Laptops,Asus,65229.00,40582.78,18,2026-07-03,true,2026-11-01 05:00:00
+P0026,HP Laptop Neo 21,Electronics,Laptops,HP,146389.00,98835.16,18,2024-03-23,true,2026-11-01 05:00:00
+P0027,Dell Laptop Lite 47,Electronics,Laptops,Dell,30379.00,20948.09,28,2023-10-14,true,2026-11-01 05:00:00
+P0028,Dell Laptop Max 22,Electronics,Laptops,Dell,94629.00,57829.22,28,2025-06-13,true,2026-11-01 05:00:00
+P0029,Lenovo Laptop Classic 18,Electronics,Laptops,Lenovo,89069.00,66428.54,12,2025-10-23,true,2026-11-01 05:00:00
+P0030,Acer Laptop Prime 67,Electronics,Laptops,Acer,144729.00,113706.42,28,2026-07-23,true,2026-11-01 05:00:00
+P0031,Dell Laptop Classic 11,Electronics,Laptops,Dell,146689.00,91931.88,18,2025-03-17,true,2026-11-01 05:00:00
+P0032,HP Laptop Pro 59,Electronics,Laptops,HP,113409.00,62814.90,18,2024-10-18,true,2026-11-01 05:00:00
+P0033,HP Laptop Neo 93,Electronics,Laptops,HP,83909.00,53240.73,5,2026-08-05,true,2026-11-01 05:00:00
+P0034,HP Laptop Lite 6,Electronics,Laptops,HP,59749.00,38758.44,12,2025-04-09,true,2026-11-01 05:00:00
+P0035,HP Laptop Plus 82,Electronics,Laptops,HP,95919.00,53834.24,18,2026-01-13,true,2026-11-01 05:00:00
+P0036,Dell Laptop Pro 5,Electronics,Laptops,Dell,144059.00,106508.42,18,2025-03-08,true,2026-11-01 05:00:00
+P0037,HP Laptop Pro 12,Electronics,Laptops,HP,51599.00,33899.51,12,2026-05-02,true,2026-11-01 05:00:00
+P0038,Lenovo Laptop Prime 4,Electronics,Laptops,Lenovo,112159.00,68381.44,12,2026-04-10,true,2026-11-01 05:00:00
+P0039,JBL Audio Classic 62,Electronics,Audio,JBL,21779.00,14959.99,5,2024-07-25,true,2026-11-01 05:00:00
+P0040,Noise Audio Max 80,Electronics,Audio,Noise,10349.00,7916.36,5,2024-05-06,true,2026-11-01 05:00:00
+P0041,boAt Audio Pro 24,Electronics,Audio,boAt,10059.00,8005.61,28,2026-06-22,true,2026-11-01 05:00:00
+P0042,boAt Audio Neo 32,Electronics,Audio,boAt,12889.00,9458.23,12,2024-09-15,true,2026-11-01 05:00:00
+P0043,JBL Audio Pro 34,Electronics,Audio,JBL,1569.00,1028.02,18,2024-06-10,true,2026-11-01 05:00:00
+P0044,Sony Audio Lite 75,ELECTRONICS,Audio,Sony,3429.00,2590.69,28,2026-05-11,true,2026-11-01 05:00:00
+P0045,Sony Audio Lite 11,Electronics,Audio,Sony,5099.00,2819.23,28,2024-03-25,true,2026-11-01 05:00:00
+P0046,JBL Audio Lite 78,Electronics,Audio,JBL,6659.00,5040.69,12,2025-03-21,true,2026-11-01 05:00:00
+P0047,boAt Audio Classic 38,Electronics,Audio,boAt,15499.00,9029.27,5,2026-01-29,true,2026-11-01 05:00:00
+P0048,JBL Audio Prime 21,Electronics,Audio,JBL,23449.00,17712.61,5,2025-10-30,true,2026-11-01 05:00:00
+P0049,Sony Audio Lite 38,Electronics,Audio,Sony,5619.00,3995.41,28,2025-09-15,true,2026-11-01 05:00:00
+P0050,JBL Audio Lite 82,Electronics,Audio,JBL,6579.00,4766.13,18,2023-09-04,true,2026-11-01 05:00:00
+P0051,JBL Audio Pro 58,Electronics,Audio,JBL,3669.00,2193.65,12,2024-03-26,true,2026-11-01 05:00:00
+P0052,Noise Audio Pro 35,Electronics,Audio,Noise,3769.00,2508.62,5,2024-01-04,true,2026-11-01 05:00:00
+P0053,JBL Audio Classic 85,Electronics,Audio,JBL,3729.00,2203.44,28,2025-02-05,true,2026-11-01 05:00:00
+P0054,Noise Audio Classic 20,Electronics,Audio,Noise,11779.00,7051.55,12,2026-06-10,true,2026-11-01 05:00:00
+P0055,boAt Audio Classic 4,Electronics,Audio,boAt,4899.00,3892.51,5,2024-10-06,true,2026-11-01 05:00:00
+P0056,boAt Audio Classic 31,Electronics,Audio,boAt,24749.00,16501.00,12,2024-06-21,true,2026-11-01 05:00:00
+P0057,Noise Audio Prime 82,Electronics,Audio,Noise,21129.00,15653.37,18,2023-09-06,true,2026-11-01 05:00:00
+P0058,TCL Television Pro 69,Electronics,Televisions,TCL,80709.00,54530.98,5,2026-01-18,true,2026-11-01 05:00:00
+P0059,TCL Television Pro 91,Electronics,Televisions,TCL,22839.00,16679.85,28,2024-08-25,true,2026-11-01 05:00:00
+P0060,Samsung Television Lite 41,Electronics,Televisions,Samsung,67859.00,50590.41,12,2025-12-30,true,2026-11-01 05:00:00
+P0061,Sony Television Plus 22,Electronics,Televisions,Sony,51179.00,34967.50,18,2025-11-08,true,2026-11-01 05:00:00
+P0062,LG Television Neo 3,Electronics,Televisions,LG,78539.00,58026.13,18,2025-07-25,true,2026-11-01 05:00:00
+P0063,LG Television Pro 90,Electronics,Televisions,LG,45629.00,33495.84,18,2025-05-18,true,2026-11-01 05:00:00
+P0064,Samsung Television Lite 38,Electronics,Televisions,Samsung,68979.00,39377.23,12,2024-07-28,true,2026-11-01 05:00:00
+P0065,TCL Television Max 87,Electronics,Televisions,TCL,59309.00,46231.10,18,2024-07-19,true,2026-11-01 05:00:00
+P0066,Sony Television Lite 20,Electronics,Televisions,Sony,84969.00,56597.99,18,2025-04-07,true,2026-11-01 05:00:00
+P0067,Sony Television Classic 7,Electronics,Televisions,Sony,59139.00,41647.55,18,2024-08-20,true,2026-11-01 05:00:00
+P0068,LG Television Max 30,Electronics,Televisions,LG,18769.00,14965.62,28,2026-06-01,true,2026-11-01 05:00:00
+P0069,Sony Television Classic 2,Electronics,Televisions,Sony,54829.00,34684.82,28,2023-11-07,true,2026-11-01 05:00:00
+P0070,Samsung Television Prime 86,Electronics,Televisions,Samsung,92949.00,56661.36,18,2026-06-18,true,2026-11-01 05:00:00
+P0071,LG Television Max 23,Electronics,Televisions,LG,49629.00,30692.91,18,2025-08-16,true,2026-11-01 05:00:00
+P0072,LG Television Max 12,Electronics,Televisions,LG,45629.00,36447.44,5,2025-06-29,true,2026-11-01 05:00:00
+P0073,TCL Television Neo 87,Electronics,Televisions,TCL,63769.00,37690.11,12,2025-03-18,true,2026-11-01 05:00:00
+P0074,TCL Television Plus 38,Electronics,Televisions,TCL,85829.00,62716.10,12,2026-06-12,true,2026-11-01 05:00:00
+P0075,Sony Television Classic 37,Electronics,Televisions,Sony,32489.00,19573.11,28,2023-10-10,true,2026-11-01 05:00:00
+P0076,Samsung Television Lite 20,Electronics,Televisions,Samsung,110059.00,62089.77,18,2026-01-08,true,2026-11-01 05:00:00
+P0077,Hawkins Cookware Plus 94,Home & Kitchen,Cookware,Hawkins,649.00,373.69,18,2025-06-12,true,2026-11-01 05:00:00
+P0078,Hawkins Cookware Plus 22,Home & Kitchen,Cookware,Hawkins,2639.00,1844.49,18,2026-01-25,true,2026-11-01 05:00:00
+P0079,Prestige Cookware Pro 52,Home & Kitchen,Cookware,Prestige,4959.00,3844.36,18,2026-06-10,true,2026-11-01 05:00:00
+P0080,Pigeon Cookware Classic 29,Home & Kitchen,Cookware,Pigeon,3849.00,2975.85,18,2023-09-02,true,2026-11-01 05:00:00
+P0081,Hawkins Cookware Classic 31,Home & Kitchen,Cookware,Hawkins,779.00,436.30,18,2023-12-09,true,2026-11-01 05:00:00
+P0082,Hawkins Cookware Classic 69,Home & Kitchen,Cookware,Hawkins,4129.00,2997.40,12,2025-06-04,true,2026-11-01 05:00:00
+P0083,Prestige Cookware Pro 83,Home & Kitchen,Cookware,Prestige,3019.00,1681.14,18,2024-07-05,true,2026-11-01 05:00:00
+P0084,Hawkins Cookware Pro 41,Home & Kitchen,Cookware,Hawkins,5619.00,3495.74,12,2024-08-15,true,2026-11-01 05:00:00
+P0085,Prestige Cookware Pro 23,Home & Kitchen,Cookware,Prestige,4349.00,3207.65,15,2026-08-11,true,2026-11-01 05:00:00
+P0086,Pigeon Cookware Max 41,Home & Kitchen,Cookware,Pigeon,5669.00,3687.71,28,2025-04-25,true,2026-11-01 05:00:00
+P0087,Pigeon Cookware Max 11,Home & Kitchen,Cookware,Pigeon,5989.00,4684.68,28,2024-12-16,true,2026-11-01 05:00:00
+P0088,Pigeon Cookware Pro 63,Home & Kitchen,Cookware,Pigeon,4459.00,3274.60,5,2025-11-21,true,2026-11-01 05:00:00
+P0089,Prestige Cookware Pro 35,Home & Kitchen,Cookware,Prestige,4789.00,3475.15,12,2024-04-19,true,2026-11-01 05:00:00
+P0090,Pigeon Cookware Classic 1,Home & Kitchen,Cookware,Pigeon,5139.00,4022.47,12,2024-10-13,true,2026-11-01 05:00:00
+P0091,Pigeon Cookware Max 36,Home & Kitchen,Cookware,Pigeon,3039.00,2056.01,18,2024-02-25,true,2026-11-01 05:00:00
+P0092,Pigeon Cookware Neo 9,Home & Kitchen,Cookware,Pigeon,5609.00,3627.68,5,2025-10-08,true,2026-11-01 05:00:00
+P0093,Prestige Cookware Pro 30,Home & Kitchen,Cookware,Prestige,3019.00,2174.06,5,2025-11-19,true,2026-11-01 05:00:00
+P0094,Hawkins Cookware Plus 52,Home & Kitchen,Cookware,Hawkins,4549.00,2774.17,12,2025-09-19,true,2026-11-01 05:00:00
+P0095,Pigeon Cookware Classic 22,Home & Kitchen,Cookware,Pigeon,5909.00,3727.32,28,2026-03-27,true,2026-11-01 05:00:00
+P0096,Philips Appliance Max 65,Home & Kitchen,Appliances,Philips,29399.00,19633.77,12,2024-03-08,true,2026-11-01 05:00:00
+P0097,Bajaj Appliance Plus 74,Home & Kitchen,Appliances,Bajaj,22819.00,13142.48,5,2025-06-06,true,2026-11-01 05:00:00
+P0098,Usha Appliance Classic 29,Home & Kitchen,Appliances,Usha,14869.00,8872.99,28,2025-11-24,true,2026-11-01 05:00:00
+P0099,Havells Appliance Max 76,Home & Kitchen,Appliances,Havells,13829.00,7722.10,28,2026-09-17,true,2026-11-01 05:00:00
+P0100,Havells Appliance Plus 26,Home & Kitchen,Appliances,Havells,7619.00,4607.41,28,2025-04-30,true,2026-11-01 05:00:00
+P0101,Havells Appliance Plus 20,Home & Kitchen,Appliances,Havells,14839.00,10893.11,18,2024-01-16,true,2026-11-01 05:00:00
+P0102,Havells Appliance Pro 44,Home & Kitchen,Appliances,Havells,10629.00,8002.33,5,2024-09-14,true,2026-11-01 05:00:00
+P0103,Philips Appliance Lite 43,Home & Kitchen,Appliances,Philips,12409.00,8667.29,18,2024-03-30,true,2026-11-01 05:00:00
+P0104,Havells Appliance Max 6,Home & Kitchen,Appliances,Havells,17649.00,9890.00,5,2023-10-02,true,2026-11-01 05:00:00
+P0105,Bajaj Appliance Prime 6,Home & Kitchen,Appliances,Bajaj,4619.00,3691.44,18,2024-10-22,true,2026-11-01 05:00:00
+P0106,Havells Appliance Prime 80,Home & Kitchen,Appliances,Havells,23679.00,16818.80,28,2026-06-02,true,2026-11-01 05:00:00
+P0107,Philips Appliance Max 99,Home & Kitchen,Appliances,Philips,27609.00,17660.38,28,2025-01-30,true,2026-11-01 05:00:00
+P0108,Usha Appliance Pro 73,Home & Kitchen,Appliances,Usha,27219.00,19854.90,18,2023-10-03,true,2026-11-01 05:00:00
+P0109,Philips Appliance Lite 7,Home & Kitchen,Appliances,Philips,1529.00,884.20,28,2023-11-16,true,2026-11-01 05:00:00
+P0110,Usha Appliance Plus 43,Home & Kitchen,Appliances,Usha,19719.00,13201.08,18,2026-01-22,true,2026-11-01 05:00:00
+P0111,Philips Appliance Max 48,Home & Kitchen,Appliances,Philips,19099.00,12930.01,5,2025-11-27,true,2026-11-01 05:00:00
+P0112,Bajaj Appliance Pro 21,Home & Kitchen,Appliances,Bajaj,27029.00,21133.15,28,2024-12-15,true,2026-11-01 05:00:00
+P0113,Bajaj Appliance Prime 60,Home & Kitchen,Appliances,Bajaj,25209.00,20125.20,5,2024-05-29,true,2026-11-01 05:00:00
+P0114,Philips Appliance Lite 13,Home & Kitchen,Appliances,Philips,7059.00,4713.65,18,2024-10-11,true,2026-11-01 05:00:00
+P0115,Nilkamal Furniture Classic 26,Home & Kitchen,Furniture,Nilkamal,26289.00,20341.02,18,2026-01-18,true,2026-11-01 05:00:00
+P0116,Durian Furniture Neo 89,Home & Kitchen,Furniture,Durian,25299.00,16608.88,28,2026-09-28,true,2026-11-01 05:00:00
+P0117,Nilkamal Furniture Plus 49,Home & Kitchen,Furniture,Nilkamal,35409.00,19769.14,18,2025-06-10,true,2026-11-01 05:00:00
+P0118,Godrej Furniture Plus 20,Home & Kitchen,Furniture,Godrej,3949.00,2753.20,18,2025-08-12,true,2026-11-01 05:00:00
+P0119,Durian Furniture Max 89,Home & Kitchen,Furniture,Durian,32669.00,25157.79,5,2026-03-16,true,2026-11-01 05:00:00
+P0120,Durian Furniture Classic 28,Home & Kitchen,Furniture,Durian,33289.00,18319.89,18,2026-08-01,true,2026-11-01 05:00:00
+P0121,Durian Furniture Neo 40,Home & Kitchen,Furniture,Durian,41939.00,30153.86,18,2024-05-13,true,2026-11-01 05:00:00
+P0122,Godrej Furniture Lite 97,Home & Kitchen,Furniture,Godrej,30199.00,19307.83,12,2026-01-13,true,2026-11-01 05:00:00
+P0123,Nilkamal Furniture Lite 74,Home & Kitchen,Furniture,Nilkamal,28579.00,22664.88,12,2024-05-27,true,2026-11-01 05:00:00
+P0124,Nilkamal Furniture Neo 53,Home & Kitchen,Furniture,Nilkamal,10999.00,7600.93,5,2023-08-28,true,2026-11-01 05:00:00
+P0125,Nilkamal Furniture Prime 3,Home & Kitchen,Furniture,Nilkamal,45449.00,34120.20,18,2026-02-09,true,2026-11-01 05:00:00
+P0126,Godrej Furniture Max 55,Home & Kitchen,Furniture,Godrej,27009.00,19571.64,18,2024-10-13,true,2026-11-01 05:00:00
+P0127,Godrej Furniture Lite 46,Home & Kitchen,Furniture,Godrej,33969.00,20857.25,12,2026-03-18,true,2026-11-01 05:00:00
+P0128,Godrej Furniture Plus 67,Home & Kitchen,Furniture,Godrej,22489.00,13879.05,5,2026-02-07,true,2026-11-01 05:00:00
+P0129,Durian Furniture Prime 94,Home & Kitchen,Furniture,Durian,2989.00,1874.43,18,2026-04-01,true,2026-11-01 05:00:00
+P0130,Durian Furniture Plus 22,Home & Kitchen,Furniture,Durian,36599.00,20567.55,18,2024-10-14,true,2026-11-01 05:00:00
+P0131,Godrej Furniture Neo 77,Home & Kitchen,Furniture,Godrej,37209.00,29502.15,28,2025-09-15,true,2026-11-01 05:00:00
+P0132,Nilkamal Furniture Neo 66,Home & Kitchen,Furniture,Nilkamal,28649.00,19004.54,18,2024-06-07,true,2026-11-01 05:00:00
+P0133,Godrej Furniture Plus 95,Home & Kitchen,Furniture,Godrej,27089.00,21393.83,18,2024-05-04,true,2026-11-01 05:00:00
+P0134,Peter England Men Clothing Plus 92,Fashion,Men Clothing,Peter England,2479.00,1454.90,28,2024-10-28,true,2026-11-01 05:00:00
+P0135,Allen Solly Men Clothing Classic 96,Fashion,Men Clothing,Allen Solly,1179.00,833.99,18,2024-11-24,true,2026-11-01 05:00:00
+P0136,Peter England Men Clothing Max 69,Fashion,Men Clothing,Peter England,5069.00,3407.58,18,2023-10-25,true,2026-11-01 05:00:00
+P0137,Peter England Men Clothing Prime 46,Fashion,Men Clothing,Peter England,1639.00,970.54,18,2026-07-17,true,2026-11-01 05:00:00
+P0138,Allen Solly Men Clothing Plus 89,Fashion,Men Clothing,Allen Solly,829.00,458.76,18,2025-05-07,true,2026-11-01 05:00:00
+P0139,Peter England Men Clothing Plus 91,Fashion,Men Clothing,Peter England,5589.00,4074.52,5,2023-09-19,true,2026-11-01 05:00:00
+P0140,Raymond Men Clothing Prime 8,Fashion,Men Clothing,Raymond,5119.00,2867.28,18,2024-10-20,true,2026-11-01 05:00:00
+P0141,Raymond Men Clothing Max 25,Fashion,Men Clothing,Raymond,2929.00,2163.94,18,2025-03-31,true,2026-11-01 05:00:00
+P0142,Peter England Men Clothing Pro 50,Fashion,Men Clothing,Peter England,5949.00,4022.25,18,2025-11-01,true,2026-11-01 05:00:00
+P0143,Peter England Men Clothing Max 10,Fashion,Men Clothing,Peter England,-1579.00,975.94,28,2024-03-27,true,2026-11-01 05:00:00
+P0144,Peter England Men Clothing Neo 40,Fashion,Men Clothing,Peter England,3529.00,2124.70,28,2025-03-16,true,2026-11-01 05:00:00
+P0145,Allen Solly Men Clothing Classic 51,Fashion,Men Clothing,Allen Solly,3999.00,2492.52,5,2024-07-29,true,2026-11-01 05:00:00
+P0146,Van Heusen Men Clothing Classic 98,Fashion,Men Clothing,Van Heusen,1939.00,1221.68,18,2026-08-30,true,2026-11-01 05:00:00
+P0147,Raymond Men Clothing Plus 76,Fashion,Men Clothing,Raymond,619.00,354.53,5,2023-09-27,true,2026-11-01 05:00:00
+P0148,Raymond Men Clothing Plus 74,Fashion,Men Clothing,Raymond,3989.00,2514.81,28,2025-12-10,true,2026-11-01 05:00:00
+P0149,Peter England Men Clothing Lite 54,Fashion,Men Clothing,Peter England,2949.00,2180.98,18,2025-11-05,true,2026-11-01 05:00:00
+P0150,Allen Solly Men Clothing Prime 83,Fashion,Men Clothing,Allen Solly,3979.00,2215.00,18,2024-07-07,true,2026-11-01 05:00:00
+P0151,Allen Solly Men Clothing Neo 40,Fashion,Men Clothing,Allen Solly,3709.00,2282.67,18,2026-08-08,true,2026-11-01 05:00:00
+P0152,Van Heusen Men Clothing Max 10,Fashion,Men Clothing,Van Heusen,2089.00,1497.56,12,2024-11-11,true,2026-11-01 05:00:00
+P0153,Fabindia Women Clothing Classic 90,Fashion,Women Clothing,Fabindia,5169.00,2893.17,18,2025-03-29,true,2026-11-01 05:00:00
+P0154,Global Desi Women Clothing Plus 36,Fashion,Women Clothing,Global Desi,3389.00,2622.99,18,2026-07-23,true,2026-11-01 05:00:00
+P0155,Fabindia Women Clothing Pro 5,Fashion,Women Clothing,Fabindia,7419.00,4642.88,18,2025-11-28,true,2026-11-01 05:00:00
+P0156,Biba Women Clothing Classic 3,Fashion,Women Clothing,Biba,7119.00,5249.64,18,2026-05-31,true,2026-11-01 05:00:00
+P0157,W Women Clothing Lite 33,Fashion,Women Clothing,W,5369.00,3613.19,18,2024-09-30,true,2026-11-01 05:00:00
+P0158,Fabindia Women Clothing Max 91,Fashion,Women Clothing,Fabindia,6629.00,4541.70,18,2025-05-03,true,2026-11-01 05:00:00
+P0159,Fabindia Women Clothing Lite 71,Fashion,Women Clothing,Fabindia,5759.00,3242.46,28,2024-11-16,true,2026-11-01 05:00:00
+P0160,W Women Clothing Classic 19,Fashion,Women Clothing,W,7519.00,4152.24,18,2026-09-07,true,2026-11-01 05:00:00
+P0161,Biba Women Clothing Max 36,Fashion,Women Clothing,Biba,3389.00,1914.29,12,2024-01-27,true,2026-11-01 05:00:00
+P0162,W Women Clothing Prime 69,Fashion,Women Clothing,W,2239.00,1289.35,12,2024-05-08,true,2026-11-01 05:00:00
+P0163,Global Desi Women Clothing Lite 5,Fashion,Women Clothing,Global Desi,6859.00,5477.99,18,2024-04-12,true,2026-11-01 05:00:00
+P0164,Biba Women Clothing Classic 63,Fashion,Women Clothing,Biba,2669.00,1522.48,18,2025-07-11,true,2026-11-01 05:00:00
+P0165,W Women Clothing Neo 85,Fashion,Women Clothing,W,6579.00,4795.90,28,2025-08-27,true,2026-11-01 05:00:00
+P0166,W Women Clothing Neo 82,Fashion,Women Clothing,W,1539.00,1149.87,28,2024-02-24,true,2026-11-01 05:00:00
+P0167,W Women Clothing Prime 5,Fashion,Women Clothing,W,5389.00,3242.98,18,2023-11-26,true,2026-11-01 05:00:00
+P0168,Biba Women Clothing Max 96,Fashion,Women Clothing,Biba,4589.00,2648.11,18,2026-02-09,true,2026-11-01 05:00:00
+P0169,Fabindia Women Clothing Max 44,Fashion,Women Clothing,Fabindia,5809.00,4148.97,5,2025-09-17,true,2026-11-01 05:00:00
+P0170,Fabindia Women Clothing Classic 74,Fashion,Women Clothing,Fabindia,1209.00,824.23,18,2026-02-20,true,2026-11-01 05:00:00
+P0171,Biba Women Clothing Neo 14,Fashion,Women Clothing,Biba,4159.00,2449.70,18,2025-03-18,true,2026-11-01 05:00:00
+P0172,Bata Footwear Pro 31,Fashion,Footwear,Bata,7239.00,5047.09,28,2026-05-28,true,2026-11-01 05:00:00
+P0173,Woodland Footwear Lite 51,Fashion,Footwear,Woodland,10979.00,6840.38,12,2024-08-08,true,2026-11-01 05:00:00
+P0174,Adidas Footwear Pro 63,Fashion,Footwear,Adidas,6599.00,4393.07,18,2026-01-16,true,2026-11-01 05:00:00
+P0175,Puma Footwear Pro 29,Fashion,Footwear,Puma,7249.00,5320.24,18,2025-12-24,true,2026-11-01 05:00:00
+P0176,Woodland Footwear Neo 75,Fashion,Footwear,Woodland,2979.00,2025.22,18,2024-07-25,true,2026-11-01 05:00:00
+P0177,Woodland Footwear Pro 89,Fashion,Footwear,Woodland,11439.00,7335.17,18,2025-07-03,true,2026-11-01 05:00:00
+P0178,Bata Footwear Classic 92,Fashion,Footwear,Bata,2959.00,2005.42,12,2025-03-28,true,2026-11-01 05:00:00
+P0179,Adidas Footwear Lite 99,Fashion,Footwear,Adidas,1989.00,1182.39,18,2023-10-13,true,2026-11-01 05:00:00
+P0180,Puma Footwear Lite 14,Fashion,Footwear,Puma,839.00,520.13,18,2023-08-28,true,2026-11-01 05:00:00
+P0181,Adidas Footwear Pro 49,Fashion,Footwear,Adidas,749.00,517.62,5,2026-05-13,true,2026-11-01 05:00:00
+P0182,Woodland Footwear Plus 4,Fashion,Footwear,Woodland,2319.00,1504.24,18,2026-07-20,true,2026-11-01 05:00:00
+P0183,Puma Footwear Prime 28,Fashion,Footwear,Puma,2789.00,2105.23,5,2025-02-10,true,2026-11-01 05:00:00
+P0184,Puma Footwear Classic 93,Fashion,Footwear,Puma,2009.00,1384.19,18,2025-07-01,true,2026-11-01 05:00:00
+P0185,Bata Footwear Lite 96,Fashion,Footwear,Bata,4429.00,2779.57,12,2024-11-01,true,2026-11-01 05:00:00
+P0186,Nike Footwear Neo 10,Fashion,Footwear,Nike,1709.00,1094.98,18,2026-08-12,true,2026-11-01 05:00:00
+P0187,Adidas Footwear Lite 40,Fashion,Footwear,Adidas,10679.00,6339.10,18,2025-12-08,true,2026-11-01 05:00:00
+P0188,Woodland Footwear Max 67,Fashion,Footwear,Woodland,9059.00,6583.47,28,2024-10-03,true,2026-11-01 05:00:00
+P0189,Bata Footwear Plus 44,Fashion,Footwear,Bata,9509.00,5402.90,12,2026-02-23,true,2026-11-01 05:00:00
+P0190,Bata Footwear Neo 75,Fashion,Footwear,Bata,5079.00,3172.54,12,2026-06-23,true,2026-11-01 05:00:00
+P0191,Tata Staple Max 2,Grocery,Staples,Tata,159.00,121.28,28,2024-03-25,true,2026-11-01 05:00:00
+P0192,Tata Staple Classic 74,Grocery,Staples,Tata,209.00,136.85,28,2026-07-13,true,2026-11-01 05:00:00
+P0193,Tata Staple Neo 16,Grocery,Staples,Tata,1489.00,850.79,12,2026-05-29,true,2026-11-01 05:00:00
+P0194,Aashirvaad Staple Max 34,Grocery,Staples,Aashirvaad,299.00,187.48,18,2025-10-27,true,2026-11-01 05:00:00
+P0195,Tata Staple Prime 1,Grocery,Staples,Tata,1469.00,1032.63,12,2026-07-10,true,2026-11-01 05:00:00
+P0196,Fortune Staple Plus 19,Grocery,Staples,Fortune,1389.00,974.03,5,2023-12-20,true,2026-11-01 05:00:00
+P0197,Fortune Staple Pro 60,Grocery,Staples,Fortune,1449.00,895.40,18,2025-06-23,true,2026-11-01 05:00:00
+P0198,Fortune Staple Lite 37,Grocery,Staples,Fortune,379.00,273.52,28,2026-01-20,true,2026-11-01 05:00:00
+P0199,Tata Staple Max 35,Grocery,Staples,Tata,1009.00,736.38,28,2025-04-19,true,2026-11-01 05:00:00
+P0200,Tata Staple Pro 37,Grocery,Staples,Tata,919.00,596.38,18,2025-07-07,true,2026-11-01 05:00:00
+P0201,Fortune Staple Plus 86,GROCERY,Staples,Fortune,1369.00,1007.10,18,2024-04-02,true,2026-11-01 05:00:00
+P0202,Tata Staple Classic 7,Grocery,Staples,Tata,879.00,587.14,18,2024-12-12,true,2026-11-01 05:00:00
+P0203,Fortune Staple Pro 67,Grocery,Staples,Fortune,299.00,231.19,18,2026-04-15,true,2026-11-01 05:00:00
+P0204,Tata Staple Neo 50,Grocery,Staples,Tata,889.00,699.75,28,2025-08-29,true,2026-11-01 05:00:00
+P0205,Aashirvaad Staple Pro 13,Grocery,Staples,Aashirvaad,589.00,382.43,18,2024-06-17,true,2026-11-01 05:00:00
+P0206,Aashirvaad Staple Prime 30,Grocery,,Aashirvaad,1049.00,838.22,28,2025-03-08,true,2026-11-01 05:00:00
+P0207,Tata Staple Plus 17,Grocery,Staples,Tata,809.00,609.68,5,2025-12-11,true,2026-11-01 05:00:00
+P0208,Fortune Staple Plus 20,Grocery,Staples,Fortune,1059.00,671.18,18,2024-12-15,true,2026-11-01 05:00:00
+P0209,Aashirvaad Staple Max 96,Grocery,Staples,Aashirvaad,69.00,49.68,12,2025-01-11,true,2026-11-01 05:00:00
+P0210,Red Label Beverage Neo 95,Grocery,Beverages,Red Label,699.00,420.94,12,2024-01-17,true,2026-11-01 05:00:00
+P0211,Tata Tea Beverage Plus 97,Grocery,Beverages,Tata Tea,319.00,196.77,12,2024-09-07,true,2026-11-01 05:00:00
+P0212,Nescafe Beverage Pro 20,Grocery,Beverages,Nescafe,249.00,171.65,28,2024-04-12,true,2026-11-01 05:00:00
+P0213,Red Label Beverage Plus 78,Grocery,Beverages,Red Label,299.00,218.30,28,2026-02-13,true,2026-11-01 05:00:00
+P0214,Tata Tea Beverage Max 84,Grocery,Beverages,Tata Tea,419.00,291.25,18,2025-09-24,true,2026-11-01 05:00:00
+P0215,Red Label Beverage Lite 73,Grocery,Beverages,Red Label,459.00,313.35,18,2025-11-08,true,2026-11-01 05:00:00
+P0216,Red Label Beverage Neo 17,Grocery,Beverages,Red Label,249.00,139.02,18,2023-12-01,true,2026-11-01 05:00:00
+P0217,Tata Tea Beverage Lite 15,Grocery,Beverages,Tata Tea,609.00,482.93,18,2024-02-13,true,2026-11-01 05:00:00
+P0218,Red Label Beverage Prime 29,Grocery,Beverages,Red Label,679.00,484.31,18,2024-12-17,true,2026-11-01 05:00:00
+P0219,Bru Beverage Lite 70,Grocery,Beverages,Bru,249.00,166.92,18,2023-10-04,true,2026-11-01 05:00:00
+P0220,Nescafe Beverage Prime 98,Grocery,Beverages,Nescafe,869.00,494.06,18,2025-07-04,true,2026-11-01 05:00:00
+P0221,Bru Beverage Lite 57,Grocery,Beverages,Bru,859.00,602.29,12,2024-12-14,true,2026-11-01 05:00:00
+P0222,Red Label Beverage Pro 86,Grocery,Beverages,Red Label,289.00,225.48,28,2023-11-30,true,2026-11-01 05:00:00
+P0223,Tata Tea Beverage Plus 60,Grocery,Beverages,Tata Tea,289.00,184.80,18,2026-09-24,true,2026-11-01 05:00:00
+P0224,Tata Tea Beverage Classic 15,Grocery,Beverages,Tata Tea,519.00,355.66,28,2026-08-15,true,2026-11-01 05:00:00
+P0225,Red Label Beverage Plus 95,Grocery,Beverages,Red Label,789.00,485.44,12,2025-12-14,true,2026-11-01 05:00:00
+P0226,Red Label Beverage Plus 72,Grocery,Beverages,Red Label,129.00,85.47,28,2024-06-26,true,2026-11-01 05:00:00
+P0227,Nescafe Beverage Plus 55,Grocery,Beverages,Nescafe,859.00,567.01,18,2024-07-09,true,2026-11-01 05:00:00
+P0228,Nescafe Beverage Prime 47,Grocery,Beverages,Nescafe,439.00,267.12,12,2026-05-26,true,2026-11-01 05:00:00
+P0229,Parle Snack Max 62,Grocery,Snacks,Parle,339.00,227.84,28,2026-02-20,true,2026-11-01 05:00:00
+P0230,Parle Snack Neo 91,Grocery,Snacks,Parle,109.00,87.17,28,2025-06-26,true,2026-11-01 05:00:00
+P0231,Parle Snack Prime 23,Grocery,Snacks,Parle,-389.00,233.99,12,2023-10-17,true,2026-11-01 05:00:00
+P0232,Lay's Snack Max 10,Grocery,Snacks,Lay's,369.00,207.20,18,2025-03-12,true,2026-11-01 05:00:00
+P0233,Britannia Snack Neo 43,Grocery,Snacks,Britannia,289.00,223.58,12,2026-01-02,true,2026-11-01 05:00:00
+P0234,Haldiram's Snack Plus 63,Grocery,Snacks,Haldiram's,199.00,153.40,5,2025-05-15,true,2026-11-01 05:00:00
+P0235,Britannia Snack Classic 95,Grocery,Snacks,Britannia,29.00,22.14,18,2024-10-09,true,2026-11-01 05:00:00
+P0236,Britannia Snack Classic 50,Grocery,Snacks,Britannia,269.00,200.23,28,2026-09-27,true,2026-11-01 05:00:00
+P0237,Britannia Snack Max 82,Grocery,Snacks,Britannia,359.00,206.49,18,2023-10-06,true,2026-11-01 05:00:00
+P0238,Haldiram's Snack Pro 96,Grocery,Snacks,Haldiram's,319.00,203.49,18,2025-06-10,true,2026-11-01 05:00:00
+P0239,Parle Snack Prime 35,Grocery,Snacks,Parle,379.00,264.22,28,2026-02-19,true,2026-11-01 05:00:00
+P0240,Britannia Snack Classic 15,Grocery,Snacks,Britannia,189.00,124.30,28,2024-10-23,true,2026-11-01 05:00:00
+P0241,Lay's Snack Plus 91,Grocery,Snacks,Lay's,79.00,55.08,28,2024-11-09,true,2026-11-01 05:00:00
+P0242,Parle Snack Max 29,Grocery,Snacks,Parle,89.00,56.15,28,2024-10-12,true,2026-11-01 05:00:00
+P0243,Haldiram's Snack Pro 30,Grocery,Snacks,Haldiram's,269.00,202.18,18,2025-01-12,true,2026-11-01 05:00:00
+P0244,Britannia Snack Classic 35,Grocery,Snacks,Britannia,359.00,278.60,18,2023-11-03,true,2026-11-01 05:00:00
+P0245,Lay's Snack Lite 18,Grocery,Snacks,Lay's,389.00,276.93,18,2025-08-23,true,2026-11-01 05:00:00
+P0246,Lay's Snack Pro 20,Grocery,Snacks,Lay's,219.00,172.48,18,2024-09-25,true,2026-11-01 05:00:00
+P0247,Lay's Snack Classic 28,Grocery,Snacks,Lay's,269.00,184.39,28,2024-04-26,true,2026-11-01 05:00:00
+P0248,Lakme Skin Care Classic 28,Beauty,Skin Care,Lakme,319.00,246.14,5,2026-05-29,true,2026-11-01 05:00:00
+P0249,Nivea Skin Care Pro 85,Beauty,Skin Care,Nivea,2319.00,1553.88,28,2024-06-01,true,2026-11-01 05:00:00
+P0250,Mamaearth Skin Care Max 61,Beauty,Skin Care,Mamaearth,1529.00,1113.62,18,2024-03-20,true,2026-11-01 05:00:00
+P0251,Nivea Skin Care Plus 59,Beauty,Skin Care,Nivea,2479.00,1472.24,12,2025-09-15,true,2026-11-01 05:00:00
+P0252,Nivea Skin Care Prime 62,Beauty,Skin Care,Nivea,1199.00,745.27,12,2024-12-17,true,2026-11-01 05:00:00
+P0253,Himalaya Skin Care Plus 97,Beauty,Skin Care,Himalaya,669.00,534.73,5,2026-09-27,true,2026-11-01 05:00:00
+P0254,Himalaya Skin Care Max 77,Beauty,Skin Care,Himalaya,2059.00,1641.88,18,2024-07-04,true,2026-11-01 05:00:00
+P0255,Lakme Skin Care Neo 66,Beauty,Skin Care,Lakme,449.00,325.60,28,2025-08-07,true,2026-11-01 05:00:00
+P0256,Nivea Skin Care Plus 3,Beauty,Skin Care,Nivea,2359.00,1686.98,18,2025-06-23,true,2026-11-01 05:00:00
+P0257,Nivea Skin Care Neo 61,Beauty,Skin Care,Nivea,1389.00,1041.32,18,2024-12-01,true,2026-11-01 05:00:00
+P0258,Lakme Skin Care Plus 19,Beauty,Skin Care,Lakme,2259.00,1262.76,5,2025-12-27,true,2026-11-01 05:00:00
+P0259,Nivea Skin Care Max 50,Beauty,Skin Care,Nivea,2239.00,1561.11,12,2025-07-23,true,2026-11-01 05:00:00
+P0260,Lakme Skin Care Neo 7,Beauty,Skin Care,Lakme,2409.00,1791.11,28,2026-06-25,true,2026-11-01 05:00:00
+P0261,Lakme Skin Care Lite 98,Beauty,Skin Care,Lakme,539.00,300.72,28,2026-05-10,true,2026-11-01 05:00:00
+P0262,Himalaya Skin Care Neo 21,Beauty,Skin Care,Himalaya,1379.00,996.16,18,2024-09-06,true,2026-11-01 05:00:00
+P0263,Himalaya Skin Care Classic 5,Beauty,Skin Care,Himalaya,759.00,561.10,18,2024-05-06,true,2026-11-01 05:00:00
+P0264,Mamaearth Skin Care Pro 84,Beauty,Skin Care,Mamaearth,1049.00,607.01,28,2024-06-15,true,2026-11-01 05:00:00
+P0265,Lakme Skin Care Plus 63,Beauty,Skin Care,Lakme,2399.00,1353.80,5,2025-02-18,true,2026-11-01 05:00:00
+P0266,Mamaearth Skin Care Neo 65,Beauty,Skin Care,Mamaearth,669.00,380.60,18,2025-01-24,true,2026-11-01 05:00:00
+P0267,Parachute Hair Care Neo 25,Beauty,Hair Care,Parachute,259.00,151.94,18,2024-03-29,true,2026-11-01 05:00:00
+P0268,L'Oreal Hair Care Max 53,Beauty,Hair Care,L'Oreal,1489.00,1160.01,18,2025-07-25,true,2026-11-01 05:00:00
+P0269,Parachute Hair Care Prime 36,Beauty,Hair Care,Parachute,599.00,399.38,18,2024-10-17,true,2026-11-01 05:00:00
+P0270,Dove Hair Care Neo 51,Beauty,Hair Care,Dove,1339.00,1013.93,5,2024-08-06,true,2026-11-01 05:00:00
+P0271,Parachute Hair Care Prime 78,Beauty,Hair Care,Parachute,379.00,266.73,5,2023-09-20,true,2026-11-01 05:00:00
+P0272,Dove Hair Care Prime 75,Beauty,Hair Care,Dove,959.00,591.79,18,2026-05-11,true,2026-11-01 05:00:00
+P0273,Parachute Hair Care Lite 37,Beauty,Hair Care,Parachute,819.00,467.94,28,2026-05-24,true,2026-11-01 05:00:00
+P0274,Sunsilk Hair Care Pro 93,Beauty,Hair Care,Sunsilk,1449.00,805.50,18,2025-08-25,true,2026-11-01 05:00:00
+P0275,L'Oreal Hair Care Prime 8,Beauty,Hair Care,L'Oreal,789.00,540.78,12,2026-01-05,true,2026-11-01 05:00:00
+P0276,L'Oreal Hair Care Classic 37,Beauty,Hair Care,L'Oreal,919.00,507.77,12,2023-10-20,true,2026-11-01 05:00:00
+P0277,L'Oreal Hair Care Classic 66,Beauty,Hair Care,L'Oreal,1139.00,842.39,12,2024-04-22,true,2026-11-01 05:00:00
+P0278,Sunsilk Hair Care Prime 95,Beauty,Hair Care,Sunsilk,1349.00,1040.79,18,2025-10-31,true,2026-11-01 05:00:00
+P0279,Dove Hair Care Prime 75,Beauty,Hair Care,Dove,389.00,275.38,18,2025-10-15,true,2026-11-01 05:00:00
+P0280,Parachute Hair Care Lite 67,Beauty,Hair Care,Parachute,1469.00,1052.51,18,2024-09-23,true,2026-11-01 05:00:00
+P0281,Sunsilk Hair Care Neo 67,Beauty,Hair Care,Sunsilk,699.00,390.24,18,2023-12-03,true,2026-11-01 05:00:00
+P0282,L'Oreal Hair Care Max 40,Beauty,Hair Care,L'Oreal,1469.00,1040.17,5,2025-04-27,true,2026-11-01 05:00:00
+P0283,Sunsilk Hair Care Neo 41,Beauty,Hair Care,Sunsilk,669.00,522.95,12,2026-08-01,true,2026-11-01 05:00:00
+P0284,L'Oreal Hair Care Classic 96,Beauty,Hair Care,L'Oreal,1259.00,771.29,18,2024-08-27,true,2026-11-01 05:00:00
+P0285,Sunsilk Hair Care Plus 70,Beauty,Hair Care,Sunsilk,369.00,258.38,5,2024-03-22,true,2026-11-01 05:00:00
+P0059,TCL Television Pro 91,Electronics,Televisions,TCL,22839.00,16679.85,28,2024-08-25,true,2026-11-01 05:00:00
+P0061,Sony Television Plus 22,Electronics,Televisions,Sony,51179.00,34967.50,18,2025-11-08,true,2026-11-01 05:00:00

@@ -1,0 +1,62 @@
+geography_id,city,state,state_code,region,country,pin_code,load_ts
+G001,Mumbai,Maharashtra,MH,West,India,400077,2026-11-01 05:00:00
+G002,Pune,Maharashtra,MH,West,India,411009,2026-11-01 05:00:00
+G003,Nagpur,Maharashtra,MH,West,India,440097,2026-11-01 05:00:00
+G004,Ahmedabad,Gujarat,GJ,West,India,380035,2026-11-01 05:00:00
+G005,Surat,Gujarat,GJ,West,India,395084,2026-11-01 05:00:00
+G006,Vadodara,Gujarat,GJ,West,India,390041,2026-11-01 05:00:00
+G007,Jaipur,Rajasthan,RJ,North,India,302070,2026-11-01 05:00:00
+G008,Udaipur,Rajasthan,rj,North,India,313045,2026-11-01 05:00:00
+G009,Delhi,Delhi,DL,North,India,110050,2026-11-01 05:00:00
+G010,Gurugram,Haryana,HR,North,India,122095,2026-11-01 05:00:00
+G011,Faridabad,Haryana,HR,North,India,121032,2026-11-01 05:00:00
+G012,Chandigarh,Chandigarh,CH,North,India,160003,2026-11-01 05:00:00
+G013,Lucknow,Uttar Pradesh,UP,North,India,22601,2026-11-01 05:00:00
+G014,Noida,Uttar Pradesh,UP,North,India,201082,2026-11-01 05:00:00
+G015,Kanpur,Uttar Pradesh,UP,North,India,208040,2026-11-01 05:00:00
+G016,Varanasi,Uttar Pradesh,UP,North,India,221008,2026-11-01 05:00:00
+G017,Dehradun,Uttarakhand,UK,North,India,248060,2026-11-01 05:00:00
+G018,Amritsar,Punjab,PB,North,India,143064,2026-11-01 05:00:00
+G019,Ludhiana,Punjab,PB,North,India,141083,2026-11-01 05:00:00
+G020,Bengaluru,Karnataka,KA,South,India,560042,2026-11-01 05:00:00
+G021,  Mysuru ,Karnataka,KA,South,India,570081,2026-11-01 05:00:00
+G022,Mangaluru,Karnataka,KA,South,India,575082,2026-11-01 05:00:00
+G023,Chennai,Tamil Nadu,TN,South,India,600020,2026-11-01 05:00:00
+G024,Coimbatore,Tamil Nadu,TN,South,India,641094,2026-11-01 05:00:00
+G025,Madurai,Tamil Nadu,TN,South,India,625052,2026-11-01 05:00:00
+G026,Hyderabad,Telangana,TS,South,India,500092,2026-11-01 05:00:00
+G027,Warangal,Telangana,TS,South,India,506065,2026-11-01 05:00:00
+G028,Visakhapatnam,Andhra Pradesh,AP,South,India,530092,2026-11-01 05:00:00
+G029,Vijayawada,Andhra Pradesh,AP,South,India,520088,2026-11-01 05:00:00
+G030,Kochi,Kerala,KL,South,India,682040,2026-11-01 05:00:00
+G031,Thiruvananthapuram,Kerala,KL,South,India,695051,2026-11-01 05:00:00
+G032,Kozhikode,Kerala,KL,South,India,673027,2026-11-01 05:00:00
+G033,Kolkata,West Bengal,WB,East,India,700027,2026-11-01 05:00:00
+G034,Siliguri,West Bengal,WB,East,India,734022,2026-11-01 05:00:00
+G035,Durgapur,West Bengal,WB,East,India,713010,2026-11-01 05:00:00
+G036,Bhubaneswar,Odisha,OD,East,India,751089,2026-11-01 05:00:00
+G037,Cuttack,Odisha,OD,East,India,753035,2026-11-01 05:00:00
+G038,Patna,Bihar,BR,East,India,800018,2026-11-01 05:00:00
+G039,Ranchi,Jharkhand,JH,East,India,834050,2026-11-01 05:00:00
+G040,Jamshedpur,Jharkhand,JH,East,India,831087,2026-11-01 05:00:00
+G041,Guwahati,Assam,AS,North East,India,781084,2026-11-01 05:00:00
+G042,Shillong,Meghalaya,ML,North East,India,793046,2026-11-01 05:00:00
+G043,Imphal,Manipur,MN,North East,India,795068,2026-11-01 05:00:00
+G044,Agartala,Tripura,TR,North East,India,799001,2026-11-01 05:00:00
+G045,Bhopal,Madhya Pradesh,MP,Central,India,462062,2026-11-01 05:00:00
+G046,Indore,Madhya Pradesh,MP,Central,India,452003,2026-11-01 05:00:00
+G047,Gwalior,Madhya Pradesh,MP,Central,India,474094,2026-11-01 05:00:00
+G048,Raipur,Chhattisgarh,CG,Central,India,492082,2026-11-01 05:00:00
+G049,Goa,Goa,GA,West,India,403030,2026-11-01 05:00:00
+G050,Nashik,Maharashtra,MH,West,India,422024,2026-11-01 05:00:00
+G051,Aurangabad,Maharashtra,MH,West,India,431076,2026-11-01 05:00:00
+G052,Rajkot,Gujarat,GJ,West,India,360035,2026-11-01 05:00:00
+G053,Jodhpur,Rajasthan,RJ,North,India,342066,2026-11-01 05:00:00
+G054,Srinagar,Jammu and Kashmir,JK,North,India,190066,2026-11-01 05:00:00
+G055,Jammu,Jammu and Kashmir,JK,North,India,180066,2026-11-01 05:00:00
+G056,Shimla,Himachal Pradesh,HP,North,India,171097,2026-11-01 05:00:00
+G057,Puducherry,Puducherry,PY,South,India,605070,2026-11-01 05:00:00
+G058,Tirupati,Andhra Pradesh,AP,South,India,517026,2026-11-01 05:00:00
+G059,Hubballi,Karnataka,KA,South,India,580038,2026-11-01 05:00:00
+G060,Allahabad,Uttar Pradesh,UP,North,India,211092,2026-11-01 05:00:00
+G004,Ahmedabad,Gujarat,GJ,West,India,380035,2026-11-01 05:00:00

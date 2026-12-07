@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import './dq.css';
 import './dq-overrides.css';
+import { ThemeSwitcher } from './ThemeSwitcher'; // theme picker (top right): restyles only, per viewer
 import { REPORT_URL, runItem } from './api';
 import { Overview } from './Overview';
 import { ICONS, ago } from './ui';
@@ -66,7 +67,7 @@ export function DqApp() {
     rules: <>
       <button className="btn pri" onClick={() => act('newrule')}>{ICONS.plus} New rule</button>
       <button className="btn" onClick={() => act('runall')}>{ICONS.play} Run all checks</button></>,
-    run: <button className="btn pri" onClick={() => act('runsel')}>{ICONS.play} Run selected</button>,
+    run: null, // the two run buttons live on the page itself
     results: <>
       <button className="btn pri" onClick={() => act('rundsres')}>{ICONS.play} Re-run this dataset</button>
       <button className="btn" onClick={() => act('pbi')}>{ICONS.report} Open Power BI report</button></>,
@@ -92,6 +93,7 @@ export function DqApp() {
                 <h1>DQ Console</h1>
                 <div className="meta">Data Quality · Workspace <b>DQ-Dev</b> · Lakehouse <b>lh_dq</b> · Last run {last ? ago(last) : '—'}</div>
               </div>
+              <ThemeSwitcher />
             </div>
             <div className="tabs">
               {VIEWS.map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => go(k)}>{l}</button>)}

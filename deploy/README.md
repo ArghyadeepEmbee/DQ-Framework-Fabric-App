@@ -11,6 +11,9 @@ All scripts are idempotent: they update an item if it exists, create it otherwis
 | `deploy_pipelines.ps1` | Creates nb_dq_reporting (once) and creates/updates both pipelines, filling in workspace, notebook and Lakehouse ids. |
 | `run_pipeline.ps1` | Runs a pipeline with parameters and waits. `.\run_pipeline.ps1 -Name pl_dq_gate_demo -Parameters @{ load_date = "2026-11-14" }` |
 | `build_model.py` / `deploy_model.ps1` | Step 11 Direct Lake semantic model **DQ Model**: 8 tables, relationships, 7 measures. Refreshes it and prints a DAX smoke test. |
+| `nb_dq_standard_rules.py` | Writes the standard rule library per data stage (`dq_standard_rule`: 16 Bronze, 24 Silver, 20 Gold rules) and `dq_check_catalogue.data_stage`. Re-runnable; rules already on datasets are not touched. |
+| `nb_dq_config_sync.py` | Applies the app's edits (sqldb_dq_config) to dq_dataset / dq_rule / dq_quarantine. Checks primary key, PII and load date columns exist; an active dataset needs a primary key; `domain = "__dq_action__:delete"` deletes a dataset with its rules and history. |
+| `build_notebooks.ps1` | Builds uploadable `.ipynb` files from the `.py` sources into `fabric_notebooks\` (`-Push` also updates them in DQ-Dev, without running). |
 | `build_report.py` / `deploy_report.ps1` | Step 11 report **DQ Dashboard** (PBIR): Executive, Dimensions, Table detail, Failed records, Rule inventory. |
 
 Model notes

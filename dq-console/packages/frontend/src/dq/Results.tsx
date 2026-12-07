@@ -4,6 +4,7 @@ import { CHECKS, paramText, parseParams, suggestedFix } from './catalog';
 import { useDq, weightOf } from './store';
 import { Badge, ErrorCard, Loading, PassBar, Ring, StatusBadge, TABLE_TYPES, ago, fmt } from './ui';
 import { act } from './DqApp';
+import { ms, when } from './runGroups';
 
 export function ResultsView({ dsId, setDsId, selRule, setSelRule, onOpenQuarantine }: {
   dsId: string; setDsId: (s: string) => void; selRule: string; setSelRule: (s: string) => void; onOpenQuarantine: () => void;
@@ -11,11 +12,17 @@ export function ResultsView({ dsId, setDsId, selRule, setSelRule, onOpenQuaranti
   const d = useDq();
   const active = d.datasets.filter((x) => x.is_active);
   const ds = active.find((x) => x.dataset_id === dsId) ?? active[0];
-  const days = d.scores.filter((s) => s.dataset_id === ds?.dataset_id);
-  // the picked date belongs to one dataset; switching dataset falls back to its newest day
-  const [pick, setPick] = useState({ ds: '', date: '' });
-  const runDate = pick.ds === ds?.dataset_id ? pick.date : '';
-  const day = days.find((s) => s.run_date === runDate) ?? days[0];
+  // every check run of the dataset, newest first, with its end time (dq_run); the daily scores only when no run row exists
+  const dsRuns = d.runs.filter((r) => r.dataset_id === ds?.dataset_id);
+  const days = dsRuns.length
+    ? dsRuns.map((r) => ({ run_id: r.run_id, run_date: r.run_date, end_ts: r.end_ts, status: r.status, dq_score: r.dq_score }))
+    : d.scores.filter((s) => s.dataset_id === ds?.dataset_id)
+      .map((s) => ({ run_id: s.run_id, run_date: s.run_date, end_ts: '', status: s.status, dq_score: s.dq_score }));
+  const runLabel = (s: { run_date: string; end_ts: string }) => (s.end_ts ? when(s.end_ts) : s.run_date);
+  // the picked run belongs to one dataset; switching dataset falls back to its newest run
+  const [pick, setPick] = useState({ ds: '', runId: '' });
+  const pickedRun = pick.ds === ds?.dataset_id ? pick.runId : '';
+  const day = days.find((s) => s.run_id === pickedRun) ?? days[0];
   // results are keyed by run id, so a stale answer is never shown for another run
   const [loaded, setLoaded] = useState<{ runId: string; rows: ResultRow[]; err: string } | null>(null);
   const [runMsg, setRunMsg] = useState('');
@@ -79,10 +86,15 @@ export function ResultsView({ dsId, setDsId, selRule, setSelRule, onOpenQuaranti
     <>
       <div className="toolbar">
         <span className="muted">Dataset</span>
-        {active.map((x) => <button key={x.dataset_id} className={`chip ${x.dataset_id === ds.dataset_id ? 'on' : ''}`} onClick={() => setDsId(x.dataset_id)}>{x.dataset_id}</button>)}
-        <span className="muted" style={{ marginLeft: 12 }}>Run date</span>
-        <select value={day?.run_date ?? ''} onChange={(e) => setPick({ ds: ds.dataset_id, date: e.target.value })} aria-label="Run date">
-          {days.map((s) => <option key={s.run_id} value={s.run_date}>{s.run_date} · {s.status} · {fmt(s.dq_score, 2)}</option>)}
+        <select value={ds.dataset_id} onChange={(e) => setDsId(e.target.value)} aria-label="Dataset" style={{ minWidth: 260 }}>
+          {[...new Set(active.map((x) => x.lakehouse))].sort().map((lh) => <optgroup key={lh} label={lh}>
+            {active.filter((x) => x.lakehouse === lh).sort((a, b) => a.dataset_id.localeCompare(b.dataset_id))
+              .map((x) => <option key={x.dataset_id} value={x.dataset_id}>{x.dataset_id}{x.layer ? ` · ${x.layer}` : ''}</option>)}
+          </optgroup>)}
+        </select>
+        <span className="muted" style={{ marginLeft: 12 }}>Run date &amp; time</span>
+        <select value={day?.run_id ?? ''} onChange={(e) => setPick({ ds: ds.dataset_id, runId: e.target.value })} aria-label="Run date and time">
+          {days.map((s) => <option key={s.run_id} value={s.run_id}>{runLabel(s)} · {s.status} · {fmt(s.dq_score, 2)}</option>)}
         </select>
       </div>
       {runMsg && <div className="banner" role="status">{runMsg}</div>}
@@ -90,7 +102,7 @@ export function ResultsView({ dsId, setDsId, selRule, setSelRule, onOpenQuaranti
         <div className="card" style={{ display: 'flex', gap: 18, alignItems: 'center' }}>
           <Ring score={day?.dq_score ?? null} size={92} />
           <div><div className="dsname">{ds.table_name}</div><div style={{ margin: '6px 0' }}><StatusBadge s={day?.status ?? 'Not run'} /></div>
-            <div className="sub">{ds.lakehouse} · run {ago(day?.run_date)}</div></div>
+            <div className="sub">{ds.lakehouse} · {day ? `run ${runLabel(day)} (${day.end_ts ? ago(new Date(ms(day.end_ts))) : ago(day.run_date)})` : 'not run yet'}</div></div>
         </div>
         <div className="card">
           <div className="facts" style={{ gridTemplateColumns: 'repeat(4,auto 1fr)', gap: '8px 14px' }}>

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  HOME_WORKSPACE_ID, listWorkspaces, loadDatasets, loadDimensions, loadQuarantineCounts, loadResults, loadRules, loadScores,
-  type Dataset, type DimRow, type ResultRow, type Rule, type ScoreRow,
+  HOME_WORKSPACE_ID, listWorkspaces, loadDatasets, loadDimensions, loadPendingDatasetEdits, loadQuarantineCounts, loadResults, loadRules, loadRuns, loadScores,
+  type Dataset, type DimRow, type PendingDatasetEdit, type ResultRow, type Rule, type RunRow, type ScoreRow,
 } from './api';
 import { TABLE_TYPES, W } from './ui';
 
@@ -15,9 +15,16 @@ type Data = {
   datasets: Dataset[]; rules: Rule[]; scores: ScoreRow[]; dims: DimRow[]; latestResults: ResultRow[];
   qcounts: { dataset_id: string; rule_id: string; n: number }[];
   workspaces: { id: string; name: string }[];
+  /** dataset edits saved but not applied by the sync yet */
+  pending: PendingDatasetEdit[];
+  /** every check run with its exact time, newest first (dq_run) */
+  runs: RunRow[];
 };
 type Store = Data & {
   loading: boolean; error: string; reload: () => Promise<void>;
+  /** datasets whose delete is saved: hidden everywhere at once, the sync removes them in the background */
+  deleting: string[];
+  hideNow: (ids: string[], on?: boolean) => void;
   evalDs: (datasetId: string) => DsEval;
   history: (datasetId: string) => number[];
   workspaceName: (workspaceId: string) => string;
@@ -33,24 +40,27 @@ export const useDq = () => {
 };
 export const StoreProvider = Ctx.Provider;
 
-const empty: Data = { datasets: [], rules: [], scores: [], dims: [], latestResults: [], qcounts: [], workspaces: [] };
+const empty: Data = { datasets: [], rules: [], scores: [], dims: [], latestResults: [], qcounts: [], workspaces: [], pending: [], runs: [] };
 
 export function useDqData(): Omit<Store, 'toast' | 'openDrawer' | 'closeDrawer' | 'go'> {
   const [data, setData] = useState<Data>(empty);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [hidden, setHidden] = useState<string[]>([]);   // deletes saved in this session, until the registry no longer has them
 
   const fetchAll = useCallback(async (): Promise<Data> => {
-    const [datasets, rules, scores, dims, workspaces] = await Promise.all([
+    const [datasets, rules, scores, dims, workspaces, pending, runs] = await Promise.all([
       loadDatasets(), loadRules(), loadScores(), loadDimensions(),
       listWorkspaces().catch(() => [] as { id: string; name: string }[]),
+      loadPendingDatasetEdits().catch(() => [] as PendingDatasetEdit[]),
+      loadRuns(),
     ]);
     // latest run per dataset (scores are sorted most recent first)
     const seen = new Set<string>();
     const latestIds: string[] = [];
     for (const s of scores) if (!seen.has(s.dataset_id)) { seen.add(s.dataset_id); latestIds.push(s.run_id); }
     const [latestResults, qcounts] = await Promise.all([loadResults(latestIds), loadQuarantineCounts(latestIds).catch(() => [])]);
-    return { datasets, rules, scores, dims, latestResults, qcounts, workspaces };
+    return { datasets, rules, scores, dims, latestResults, qcounts, workspaces, pending, runs };
   }, []);
 
   const reload = useCallback(async () => {
@@ -107,7 +117,18 @@ export function useDqData(): Omit<Store, 'toast' | 'openDrawer' | 'closeDrawer' 
     return data.workspaces.find((w) => w.id === wid)?.name ?? (wid === HOME_WORKSPACE_ID ? 'DQ-Dev' : wid.slice(0, 8));
   }, [data.workspaces]);
 
-  return { ...data, loading, error, reload, evalDs, history, workspaceName };
+  // a dataset is being deleted when its latest waiting edit is a delete, or a delete was just saved in this session
+  // (kept until the registry no longer lists it, so it does not flash back while Direct Lake catches up)
+  const deleting = useMemo(() => {
+    const last = new Map<string, string>();
+    for (const p of data.pending) last.set(p.dataset_id, p.kind);
+    const registered = new Set(data.datasets.map((x) => x.dataset_id));
+    return [...new Set([...[...last].filter(([, k]) => k === 'delete').map(([id]) => id), ...hidden.filter((id) => registered.has(id))])];
+  }, [data.pending, data.datasets, hidden]);
+  const hideNow = useCallback((ids: string[], on = true) => setHidden((h) => (on ? [...new Set([...h, ...ids])] : h.filter((x) => !ids.includes(x)))), []);
+  const datasets = useMemo(() => data.datasets.filter((x) => !deleting.includes(x.dataset_id)), [data.datasets, deleting]);
+
+  return { ...data, datasets, deleting, hideNow, loading, error, reload, evalDs, history, workspaceName };
 }
 
 export const weightOf = (sev: string) => W[sev] ?? 1;

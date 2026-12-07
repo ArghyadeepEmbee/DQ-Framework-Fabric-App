@@ -6,8 +6,10 @@ from delta.tables import DeltaTable
 # Config database written by the DQ app (sqldb_dq_config). Pending rows have applied = 0.
 SERVER = "__SQL_SERVER__"
 DB = "__SQL_DB__"
-URL = f"jdbc:sqlserver://{SERVER}:1433;databaseName={DB};encrypt=true;trustServerCertificate=false"
 tok = notebookutils.credentials.getToken("https://database.windows.net/")
+_raw = tok.encode("utf-16-le")
+conn = pyodbc.connect(f"Driver={{ODBC Driver 18 for SQL Server}};Server=tcp:{SERVER},1433;Database={DB};Encrypt=yes;TrustServerCertificate=no",
+                      attrs_before={1256: struct.pack(f"<I{len(_raw)}s", len(_raw), _raw)})
 
 SEVERITY_WEIGHT = {"Critical": 3, "Warning": 2, "Info": 1}
 LAYERS = (None, "", "Bronze", "Silver", "Gold", "Reference")
@@ -15,19 +17,57 @@ STATUSES = ("New", "In review", "Fixed", "Accepted")
 NOW = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
 
 def read_pending(table):
-    df = (spark.read.format("jdbc").option("url", URL).option("dbtable", f"(select * from dbo.{table} where applied = 0) q")
-          .option("accessToken", tok).option("driver", "com.microsoft.sqlserver.jdbc.SQLServerDriver").load())
-    return [r.asDict() for r in df.orderBy("edit_id").collect()]
+    """Pending edits straight through ODBC (no Spark job). Decimals become floats, datetimes text."""
+    cur = conn.cursor()
+    cur.execute(f"select * from dbo.{table} where applied = 0 order by edit_id")
+    cols = [c[0] for c in cur.description]
+    out = []
+    for row in cur.fetchall():
+        d = dict(zip(cols, row))
+        for k, v in d.items():
+            if hasattr(v, "is_finite"): d[k] = float(v)                 # Decimal
+            elif isinstance(v, datetime): d[k] = v.strftime("%Y-%m-%d %H:%M:%S")
+        out.append(d)
+    return out
+
+pending = {t: read_pending(t) for t in ("dataset_edit", "rule_edit", "remediation_edit")}
+
+# --- the registry, read once. onboarded_at = when the dataset was first registered (the app lists the newest first)
+for _c, _t in (("workspace_id", "string"), ("lakehouse_id", "string"), ("workspace_name", "string"), ("onboarded_at", "timestamp")):
+    if _c not in spark.table("dq_dataset").columns: spark.sql(f"ALTER TABLE dq_dataset ADD COLUMNS ({_c} {_t})")
+existing_ds = {r.dataset_id: r.asDict() for r in spark.table("dq_dataset").collect()}
+dataset_ids = set(existing_ds)
+
+# datasets registered before onboarded_at existed: the time of their first edit in the config database, else of their first run
+_missing = [i for i, r in existing_ds.items() if r.get("onboarded_at") is None]
+if _missing:
+    _cur = conn.cursor()
+    # first edit AFTER the dataset's latest delete, so a dataset deleted and onboarded again shows its new onboarding time
+    _cur.execute("""select e.dataset_id, min(e.modified_at) from dbo.dataset_edit e
+                    where (e.domain is null or e.domain not like '__dq_action__:delete%')
+                      and e.edit_id > coalesce((select max(d.edit_id) from dbo.dataset_edit d
+                                                where d.dataset_id = e.dataset_id and d.domain like '__dq_action__:delete%'), 0)
+                    group by e.dataset_id""")
+    _first_edit = {r[0]: r[1] for r in _cur.fetchall() if r[1] is not None}
+    _first_run = {r[0]: r[1] for r in spark.table("dq_run").groupBy("dataset_id").agg(F.min("start_ts")).collect()}
+    _fill = [(i, _first_edit.get(i) or _first_run.get(i)) for i in _missing]
+    _fill = [(i, t) for i, t in _fill if t is not None]
+    if _fill:
+        _src = spark.createDataFrame(_fill, "dataset_id string, onboarded_at timestamp")
+        DeltaTable.forName(spark, "dq_dataset").alias("t").merge(_src.alias("s"), "t.dataset_id = s.dataset_id") \
+            .whenMatchedUpdate(set={"onboarded_at": "s.onboarded_at"}).execute()
+        for i, t in _fill: existing_ds[i]["onboarded_at"] = t
+    print(f"onboarded_at filled for {len(_fill)} of {len(_missing)} datasets")
+
+if not any(pending.values()):                                     # nothing to do: stop before any further Spark work
+    conn.close()
+    print("no pending edits")
+    notebookutils.notebook.exit(json.dumps({"applied": 0, "refused": 0, "superseded": 0}))
 
 # --- ensure the log table exists
 spark.sql("""create table if not exists dq_config_log (log_ts timestamp, source string, edit_id int, item_key string,
              outcome string, message string) using delta""")
-
 catalogue = {r.check_type: r.dimension for r in spark.table("dq_check_catalogue").collect()}
-dataset_ids = {r.dataset_id for r in spark.table("dq_dataset").collect()}
-for _c in ("workspace_id", "lakehouse_id", "workspace_name"):          # v2: a dataset can live in another workspace; workspace_name is for humans
-    if _c not in spark.table("dq_dataset").columns: spark.sql(f"ALTER TABLE dq_dataset ADD COLUMNS ({_c} string)")
-existing_ds = {r.dataset_id: r.asDict() for r in spark.table("dq_dataset").collect()}
 def ids_for(e):
     """workspace_id / lakehouse_id of an edit; an edit that omits them keeps the dataset's current location."""
     old = existing_ds.get(e.get("dataset_id")) or {}
@@ -58,6 +98,7 @@ def next_rule_id(dataset_id):
     return new_id
 
 log, processed = [], {"dataset_edit": [], "rule_edit": [], "remediation_edit": []}
+GONE = set()                                   # (source, edit_id) removed with a deleted dataset: no log line for them
 def note(source, e, key, outcome, msg=""):
     log.append((NOW, source, int(e["edit_id"]), key, outcome, msg)); processed[source].append(int(e["edit_id"]))
 
@@ -79,9 +120,38 @@ def last_valid(valid, source, keyname):
         if newest[e[keyname]] is not e: note(source, e, e[keyname], "Superseded", "a newer edit for the same item exists")
     return list(newest.values())
 
+DELETE_MARK = "__dq_action__:delete"     # the app asks for a permanent delete by sending this in dataset_edit.domain
+HISTORY_TABLES = ("dq_run", "dq_result", "dq_quarantine", "dq_profile", "dq_score_daily", "dq_dimension_daily", "dq_rule_coverage")
+
+def delete_datasets(ids):
+    """Permanent delete of several datasets in ONE pass per table: the registration, the rules and the whole history
+    (runs, results, quarantine, profile, reporting rows). Repeatable: rows left by an interrupted earlier delete are removed too.
+    The monitored tables themselves are never touched. Returns {dataset_id: {table: rows removed}}."""
+    removed = {i: {} for i in ids}
+    for table in ("dq_rule", "dq_dataset") + HISTORY_TABLES:
+        try:
+            cond = F.col("dataset_id").isin(list(ids))
+            counts = {r[0]: r[1] for r in spark.table(table).where(cond).groupBy("dataset_id").count().collect()}
+            if counts: DeltaTable.forName(spark, table).delete(cond)
+            for i, n in counts.items(): removed[i][table] = n
+        except Exception:
+            pass                                  # a reporting table that does not exist yet
+    return removed
+
+def split_cols(s): return [x.strip() for x in (s or "").split(",") if x.strip()]
+
 # ------------------------------------------------------------------ datasets
-valid = []
-for e in read_pending("dataset_edit"):
+valid, deletes = [], {}                   # deletes: dataset_id -> the delete edits asking for it
+for e in pending["dataset_edit"]:
+    did = (e.get("dataset_id") or "").strip()
+    if (e.get("domain") or "").startswith(DELETE_MARK):
+        if not did: note("dataset_edit", e, "?", "Refused", "dataset_id is required"); continue
+        for v in [v for v in valid if (v.get("dataset_id") or "").strip() == did]:      # earlier edits of this batch are void
+            valid.remove(v); note("dataset_edit", v, did, "Superseded", "the dataset was deleted")
+        deletes.setdefault(did, []).append(e)
+        dataset_ids.discard(did); existing_ds.pop(did, None)
+        for rid in [r for r, ds in rule_dataset.items() if ds == did]: rule_dataset.pop(rid); rule_version.pop(rid, None)
+        continue
     errs = []
     for f in ("dataset_id", "table_name"):
         if not (e.get(f) or "").strip(): errs.append(f"{f} is required")
@@ -93,24 +163,67 @@ for e in read_pending("dataset_edit"):
     if wsid and lhid: ref = f"abfss://{wsid}@onelake.dfs.fabric.microsoft.com/{lhid}/Tables/{sc}/{t}"
     else: ref = (t if sc.lower() == "dbo" else f"{sc}.{t}") if lh.lower() == "lh_dq" else f"{lh}.{sc}.{t}"
     if t:
-        try: (spark.read.format("delta").load(ref) if wsid and lhid else spark.table(ref)).limit(0).count()
-        except Exception: errs.append(f"table '{t}' not found in lakehouse {lh}" + (f" (workspace {wsid})" if wsid else ""))
+        try:
+            cols = set((spark.read.format("delta").load(ref) if wsid and lhid else spark.table(ref)).limit(0).columns)
+            for label, names in (("primary key", split_cols(e.get("primary_key"))), ("PII", split_cols(e.get("pii_columns"))),
+                                 ("load date", split_cols(e.get("load_date_column")))):
+                missing = [c for c in names if c not in cols]
+                if missing: errs.append(f"{label} column(s) not in the table: {', '.join(missing)}")
+            if e.get("is_active") and not split_cols(e.get("primary_key")): errs.append("an active dataset needs a primary key column")
+        except Exception:
+            errs.append(f"table '{t}' not found in lakehouse {lh}" + (f" (workspace {wsid})" if wsid else ""))
     if errs: note("dataset_edit", e, e.get("dataset_id") or "?", "Refused", "; ".join(errs))
     else: valid.append(e)
+# all deletes of this batch at once (before the upserts, so a dataset deleted and then onboarded again in one batch comes back)
+if deletes:
+    removed = delete_datasets(list(deletes))
+    for did, edits in deletes.items():
+        what = ", ".join(f"{k} {v}" for k, v in removed[did].items() if v)
+        for k, e in enumerate(edits):
+            note("dataset_edit", e, did, "Applied", ("deleted with history: " + what if what else "already deleted, nothing left to remove") if k == 0 else "same delete asked again")
+    # sweep rows of ANY dataset that is not registered (an interrupted delete, a profile of an onboarding never finished).
+    # Profiles younger than a day are kept: the app offers them again when that onboarding is resumed.
+    keep = list(dataset_ids | {(v.get("dataset_id") or "").strip() for v in valid})
+    for table in ("dq_rule",) + HISTORY_TABLES:
+        try:
+            cond = ~F.col("dataset_id").isin(keep) if keep else F.lit(True)
+            if table == "dq_profile": cond = cond & (F.col("profiled_at") < F.expr("current_timestamp() - INTERVAL 1 DAY"))
+            n = spark.table(table).where(cond).count()
+            if n: DeltaTable.forName(spark, table).delete(cond); print(f"swept {n} leftover rows from {table}")
+        except Exception:
+            pass
+    # the config database and dq_config_log follow the same rule: edits (and their log lines) of datasets that are not
+    # registered go, including the delete request itself; a dataset onboarded again starts with a clean edit history
+    _c = conn.cursor()
+    _not_in = f"dataset_id not in ({','.join('?' * len(keep))})" if keep else "1 = 1"
+    gone = {t: [r[0] for r in _c.execute(f"select edit_id from dbo.{t} where {_not_in}", *keep).fetchall()]
+            for t in ("dataset_edit", "rule_edit", "remediation_edit")}
+    for t, ids_ in gone.items():
+        if ids_: _c.execute(f"delete from dbo.{t} where {_not_in}", *keep)
+    conn.commit()
+    _gone_cond = F.lit(False)
+    for t, ids_ in gone.items():
+        if ids_: _gone_cond = _gone_cond | ((F.col("source") == t) & F.col("edit_id").isin(ids_))
+    if any(gone.values()):
+        DeltaTable.forName(spark, "dq_config_log").delete(_gone_cond)
+        print("removed edits of unregistered datasets:", {t: len(v) for t, v in gone.items()})
+    GONE = {(t, i) for t, v in gone.items() for i in v}      # their log lines of THIS run are not written either
 rows = []
 for e in last_valid(valid, "dataset_edit", "dataset_id"):
     rows.append({"dataset_id": e["dataset_id"].strip(), "lakehouse": e.get("lakehouse") or "lh_dq", "schema_name": e.get("schema_name") or "dbo",
                  "table_name": e["table_name"].strip(), "layer": e.get("layer"), "domain": e.get("domain"), "primary_key": e.get("primary_key"),
                  "owner_email": e.get("owner_email"), "sla_hours": e.get("sla_hours"), "load_date_column": e.get("load_date_column"),
                  "pii_columns": e.get("pii_columns"), "is_active": bool(e.get("is_active")), "workspace_id": ids_for(e)[0] or None, "lakehouse_id": ids_for(e)[1] or None,
-                 "workspace_name": ws_name(ids_for(e)[0]) or (existing_ds.get(e["dataset_id"].strip()) or {}).get("workspace_name")})
+                 "workspace_name": ws_name(ids_for(e)[0]) or (existing_ds.get(e["dataset_id"].strip()) or {}).get("workspace_name"),
+                 # the first registration keeps its time; a new (or deleted and onboarded again) dataset gets now
+                 "onboarded_at": (existing_ds.get(e["dataset_id"].strip()) or {}).get("onboarded_at") or NOW})
     note("dataset_edit", e, e["dataset_id"], "Applied", "")
     dataset_ids.add(e["dataset_id"].strip())
 if rows: upsert("dq_dataset", "dataset_id", rows)
 
 # ------------------------------------------------------------------ rules
 valid = []
-for e in read_pending("rule_edit"):
+for e in pending["rule_edit"]:
     errs = []
     if not (e.get("rule_id") or "").strip(): errs.append("rule_id is required")
     if e.get("dataset_id") not in dataset_ids: errs.append(f"unknown dataset_id '{e.get('dataset_id')}'")
@@ -140,7 +253,7 @@ if rows: upsert("dq_rule", "rule_id", rows)
 
 # ------------------------------------------------------------------ quarantine status
 quarantine = DeltaTable.forName(spark, "dq_quarantine")
-for e in read_pending("remediation_edit"):
+for e in pending["remediation_edit"]:
     key = f"{e.get('dataset_id')}/{e.get('rule_id')}/{e.get('record_key')}"
     if e.get("status") not in STATUSES:
         note("remediation_edit", e, key, "Refused", f"status '{e.get('status')}' must be one of {', '.join(STATUSES)}"); continue
@@ -151,15 +264,13 @@ for e in read_pending("remediation_edit"):
     note("remediation_edit", e, key, "Applied", "")
 
 # ------------------------------------------------------------------ write log, mark rows processed in the config database
-if log:
-    spark.createDataFrame(log, schema="log_ts string, source string, edit_id int, item_key string, outcome string, message string") \
+log_rows = [l for l in log if (l[1], l[2]) not in GONE]
+if log_rows:
+    spark.createDataFrame(log_rows, schema="log_ts string, source string, edit_id int, item_key string, outcome string, message string") \
          .withColumn("log_ts", F.col("log_ts").cast("timestamp")).write.mode("append").insertInto("dq_config_log")
-raw = tok.encode("utf-16-le")
-conn = pyodbc.connect(f"Driver={{ODBC Driver 18 for SQL Server}};Server=tcp:{SERVER},1433;Database={DB};Encrypt=yes;TrustServerCertificate=no",
-                      attrs_before={1256: struct.pack(f"<I{len(raw)}s", len(raw), raw)})
 cur = conn.cursor()
 for table, ids in processed.items():
-    for i in ids: cur.execute(f"UPDATE dbo.{table} SET applied = 1 WHERE edit_id = ?", i)
+    if ids: cur.executemany(f"UPDATE dbo.{table} SET applied = 1 WHERE edit_id = ?", [(i,) for i in ids])
 conn.commit(); conn.close()
 
 summary = {"applied": sum(1 for l in log if l[4] == "Applied"), "refused": sum(1 for l in log if l[4] == "Refused"),

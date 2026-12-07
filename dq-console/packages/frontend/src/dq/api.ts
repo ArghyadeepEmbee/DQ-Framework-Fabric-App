@@ -2,6 +2,7 @@
 // No sample data anywhere: every value shown comes from these calls.
 import { querySemanticModel } from '@/hooks/use-semantic-model-query';
 import { getRayfinClient } from '@/lib/rayfin-client';
+import type { ColInfo, StdRule } from './stdRules';
 
 export const LAKEHOUSE_NAME = 'lh_dq'; // the home lakehouse of the DQ tables (results, config)
 export const HOME_WORKSPACE_ID = '6d46ec7d-3f23-41a9-aca2-78efe8b12cc9'; // DQ-Dev, the central hub
@@ -36,6 +37,8 @@ export type Dataset = {
   dataset_id: string; lakehouse: string; schema_name: string; table_name: string; layer: string; primary_key: string;
   owner_email: string; sla_hours: number; load_date_column: string; domain: string; pii_columns: string; is_active: boolean;
   workspace_id: string; lakehouse_id: string;
+  /** when the dataset was first registered (UTC ISO text from dq_dataset.onboarded_at); '' when unknown */
+  onboarded_at?: string;
 };
 export type Rule = {
   rule_id: string; dataset_id: string; column_name: string; dimension: string; check_type: string; params_json: string;
@@ -62,15 +65,39 @@ export async function loadDatasets(): Promise<Dataset[]> {
     "dataset_id",dq_dataset[dataset_id],"lakehouse",dq_dataset[lakehouse],"schema_name",dq_dataset[schema_name],
     "table_name",dq_dataset[table_name],"layer",dq_dataset[layer],"domain",dq_dataset[domain],"primary_key",dq_dataset[primary_key],
     "owner_email",dq_dataset[owner_email],"sla_hours",dq_dataset[sla_hours],"load_date_column",dq_dataset[load_date_column],
-    "pii_columns",dq_dataset[pii_columns],"is_active",dq_dataset[is_active],"workspace_id",dq_dataset[workspace_id],"lakehouse_id",dq_dataset[lakehouse_id])
+    "pii_columns",dq_dataset[pii_columns],"is_active",dq_dataset[is_active],"workspace_id",dq_dataset[workspace_id],"lakehouse_id",dq_dataset[lakehouse_id],
+    "onboarded_at",dq_dataset[onboarded_at])
     ORDER BY [dataset_id]`);
   return rows.map((r) => ({
     dataset_id: str(r.dataset_id), lakehouse: str(r.lakehouse) || LAKEHOUSE_NAME, schema_name: str(r.schema_name) || 'dbo',
     table_name: str(r.table_name), layer: str(r.layer), domain: str(r.domain), primary_key: str(r.primary_key),
     owner_email: str(r.owner_email), sla_hours: num(r.sla_hours), load_date_column: str(r.load_date_column),
     pii_columns: str(r.pii_columns), is_active: r.is_active === true || r.is_active === 'true' || r.is_active === 1,
-    workspace_id: str(r.workspace_id), lakehouse_id: str(r.lakehouse_id),
-  }));
+    workspace_id: str(r.workspace_id), lakehouse_id: str(r.lakehouse_id), onboarded_at: str(r.onboarded_at),
+  })).sort(byNewest);
+}
+
+/** UTC timestamp text (no zone suffix, as Spark writes it) -> epoch ms; NaN when empty. */
+export const utcMs = (t: string | undefined) => (t ? Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : `${t}Z`) : NaN);
+/** Most recently onboarded first; datasets without a date last, by name. */
+export function byNewest(a: { dataset_id: string; onboarded_at?: string }, b: { dataset_id: string; onboarded_at?: string }) {
+  const ta = utcMs(a.onboarded_at), tb = utcMs(b.onboarded_at);
+  if (Number.isNaN(ta) !== Number.isNaN(tb)) return Number.isNaN(ta) ? 1 : -1;
+  if (!Number.isNaN(ta) && ta !== tb) return tb - ta;
+  return a.dataset_id.localeCompare(b.dataset_id);
+}
+
+export type PendingDatasetEdit = { edit_id: number; dataset_id: string; kind: 'delete' | 'save'; lakehouse: string; layer: string; at: string };
+/**
+ * Dataset edits saved in sqldb_dq_config that the sync has not applied yet. The app uses them to show a delete or an
+ * onboarding at once (the request is durable), while nb_dq_config_sync applies it in the background.
+ */
+export async function loadPendingDatasetEdits(): Promise<PendingDatasetEdit[]> {
+  const rows = await (await cfg()).DatasetEdit.findMany(['editId', 'datasetId', 'domain', 'lakehouse', 'layer', 'modifiedAt'], { applied: { eq: false } });
+  return rows.map((r) => ({
+    edit_id: Number(r.editId), dataset_id: str(r.datasetId), kind: str(r.domain).startsWith(DELETE_MARK) ? 'delete' as const : 'save' as const,
+    lakehouse: str(r.lakehouse), layer: str(r.layer), at: r.modifiedAt instanceof Date ? r.modifiedAt.toISOString() : str(r.modifiedAt),
+  })).sort((a, b) => a.edit_id - b.edit_id);
 }
 
 export async function loadRules(): Promise<Rule[]> {
@@ -100,6 +127,43 @@ export async function loadScores(): Promise<ScoreRow[]> {
   // TOPN does not guarantee row order: sort here so index 0 is always the most recent day
   })).sort((a, b) => b.run_date.localeCompare(a.run_date));
 }
+
+/** Every check run (dq_run), newest first: one row per dataset per run, with its exact end time (UTC text). */
+export type RunRow = {
+  run_id: string; pipeline_run_id: string; dataset_id: string; run_date: string; end_ts: string; status: string; dq_score: number;
+  rules_total: number; rules_failed: number; critical_failed_rules: string;
+};
+export async function loadRuns(): Promise<RunRow[]> {
+  const rows = await dax(`EVALUATE TOPN(3000, SELECTCOLUMNS(dq_run,
+    "run_id",dq_run[run_id],"pipeline_run_id",dq_run[pipeline_run_id],"dataset_id",dq_run[dataset_id],"run_date",dq_run[run_date],
+    "end_ts",dq_run[end_ts],"status",dq_run[status],"dq_score",dq_run[dq_score],"rules_total",dq_run[rules_total],
+    "rules_failed",dq_run[rules_failed],"critical_failed_rules",dq_run[critical_failed_rules]), [end_ts], DESC)`);
+  return rows.map((r) => ({
+    run_id: str(r.run_id), pipeline_run_id: str(r.pipeline_run_id), dataset_id: str(r.dataset_id), run_date: dateKey(r.run_date),
+    end_ts: str(r.end_ts), status: str(r.status), dq_score: num(r.dq_score), rules_total: num(r.rules_total), rules_failed: num(r.rules_failed),
+    critical_failed_rules: str(r.critical_failed_rules),
+  })).filter((r) => r.end_ts).sort((a, b) => utcMs(b.end_ts) - utcMs(a.end_ts));
+}
+
+/** Results of ONE rule over all its runs (for the rule filter's trend). */
+export async function loadRuleResults(ruleId: string): Promise<ResultRow[]> {
+  const rows = await dax(`EVALUATE TOPN(1000, SELECTCOLUMNS(FILTER(dq_result, dq_result[rule_id] = ${q(ruleId)}),
+    "run_id",dq_result[run_id],"rule_id",dq_result[rule_id],"dataset_id",dq_result[dataset_id],"dimension",dq_result[dimension],
+    "check_type",dq_result[check_type],"column_name",dq_result[column_name],"severity",dq_result[severity],
+    "records_checked",dq_result[records_checked],"records_failed",dq_result[records_failed],"pass_pct",dq_result[pass_pct],
+    "metric_value",dq_result[metric_value],"threshold_pct",dq_result[threshold_pct],"status",dq_result[status],
+    "sample_failed_keys",dq_result[sample_failed_keys],"error_message",dq_result[error_message],"run_date",dq_result[run_date]),
+    [run_date], DESC)`);
+  return rows.map(toResult);
+}
+const toResult = (r: Row): ResultRow => ({
+  run_id: str(r.run_id), rule_id: str(r.rule_id), dataset_id: str(r.dataset_id), dimension: str(r.dimension),
+  check_type: str(r.check_type), column_name: str(r.column_name), severity: str(r.severity),
+  records_checked: num(r.records_checked), records_failed: num(r.records_failed), pass_pct: num(r.pass_pct),
+  metric_value: r.metric_value === null || r.metric_value === undefined ? null : num(r.metric_value),
+  threshold_pct: num(r.threshold_pct), status: str(r.status), sample_failed_keys: str(r.sample_failed_keys),
+  error_message: str(r.error_message), run_date: dateKey(r.run_date),
+});
 
 export async function loadDimensions(): Promise<DimRow[]> {
   const rows = await dax(`EVALUATE TOPN(1500, SELECTCOLUMNS(dq_dimension_daily,
@@ -154,6 +218,36 @@ export async function loadQuarantineCounts(latestRunIds: string[]): Promise<{ da
   return rows.map((r) => ({ dataset_id: str(r['dq_quarantine[dataset_id]'] ?? r.dataset_id), rule_id: str(r['dq_quarantine[rule_id]'] ?? r.rule_id), n: num(r.n ?? r['[n]']) }));
 }
 
+/** The standard rule library of all stages (lh_dq.dq_standard_rule, written by nb_dq_standard_rules). */
+export async function loadStandardRules(): Promise<StdRule[]> {
+  const rows = await dax(`EVALUATE SELECTCOLUMNS(FILTER(dq_standard_rule, dq_standard_rule[is_active]),
+    "std_rule_id", dq_standard_rule[std_rule_id], "data_stage", dq_standard_rule[data_stage], "sort_order", dq_standard_rule[sort_order],
+    "rule_name", dq_standard_rule[rule_name], "check_type", dq_standard_rule[check_type], "dimension", dq_standard_rule[dimension],
+    "scope", dq_standard_rule[scope], "column_types", dq_standard_rule[column_types], "params_json", dq_standard_rule[params_json],
+    "inputs", dq_standard_rule[inputs], "threshold_pct", dq_standard_rule[threshold_pct], "severity", dq_standard_rule[severity],
+    "description", dq_standard_rule[description]) ORDER BY [data_stage], [sort_order]`);
+  return rows.map((r) => ({
+    std_rule_id: str(r.std_rule_id), data_stage: str(r.data_stage), sort_order: num(r.sort_order), rule_name: str(r.rule_name),
+    check_type: str(r.check_type), dimension: str(r.dimension), scope: str(r.scope) === 'table' ? 'table' : 'column',
+    column_types: str(r.column_types), params_json: str(r.params_json), inputs: str(r.inputs), threshold_pct: num(r.threshold_pct),
+    severity: str(r.severity), description: str(r.description),
+  }));
+}
+
+/** Latest profile of a dataset (one row per column, from dq_profile). Empty when the dataset was never profiled. */
+export async function loadProfile(datasetId: string): Promise<ColInfo[]> {
+  const id = q(datasetId);
+  // the latest timestamp is computed once, outside FILTER: inside it CALCULATE would see only the current row (context transition)
+  const rows = await dax(`EVALUATE VAR latest = CALCULATE(MAX(dq_profile[profiled_at]), dq_profile[dataset_id] = ${id})
+    RETURN SELECTCOLUMNS(FILTER(dq_profile, dq_profile[dataset_id] = ${id} && dq_profile[profiled_at] = latest),
+    "profiled_at", dq_profile[profiled_at], "column_name", dq_profile[column_name], "data_type", dq_profile[data_type], "row_count", dq_profile[row_count],
+    "null_pct", dq_profile[null_pct], "distinct_count", dq_profile[distinct_count], "min_value", dq_profile[min_value],
+    "max_value", dq_profile[max_value], "top_values", dq_profile[top_values])`);
+  return rows.map((r) => ({ column_name: str(r.column_name), data_type: str(r.data_type), row_count: num(r.row_count), null_pct: num(r.null_pct),
+    distinct_count: num(r.distinct_count), min_value: str(r.min_value), max_value: str(r.max_value), top_values: str(r.top_values),
+    profiled_at: str(r.profiled_at) }));
+}
+
 export type ConfigLogRow = { ts: number; item_key: string; outcome: string; message: string };
 /** Latest rows of dq_config_log (what the sync did with each edit: Applied, Refused, Superseded). */
 export async function loadConfigLog(): Promise<ConfigLogRow[]> {
@@ -187,6 +281,9 @@ export async function saveDatasetEdit(d: Dataset, by?: string) {
     workspaceId: d.workspace_id || undefined, lakehouseId: d.lakehouse_id || undefined, modifiedBy: by, applied: false,
   });
 }
+/** Marker nb_dq_config_sync reads in dataset_edit.domain: delete the dataset, its rules and all its history. */
+export const DELETE_MARK = '__dq_action__:delete';
+export const requestDatasetDelete = (d: Dataset, by?: string) => saveDatasetEdit({ ...d, domain: DELETE_MARK, is_active: false }, by);
 export async function saveRemediation(datasetId: string, ruleId: string, recordKey: string, status: string, by?: string) {
   await (await cfg()).RemediationEdit.create({ datasetId, ruleId, recordKey, status, modifiedBy: by, applied: false });
 }
@@ -196,9 +293,43 @@ async function fns() {
   return (await getRayfinClient()).functions;
 }export const runItem = async (target: string, parameters: Record<string, string> = {}) => (await fns()).runItem.invoke({ target, parameters });
 export const getJob = async (target: string, instanceId: string) => (await fns()).getJob.invoke({ target, instanceId });
+/** The pipeline whose Fabric schedule the Run & schedule page shows and switches on/off. */
+export const SCHEDULED_PIPELINE = 'pl_dq_orchestrator';
+export const getSchedules = async () => (await fns()).getSchedules.invoke({ target: SCHEDULED_PIPELINE });
+export const setScheduleEnabled = async (scheduleId: string, enabled: boolean) =>
+  (await fns()).setScheduleEnabled.invoke({ target: SCHEDULED_PIPELINE, scheduleId, enabled });
 export const listWorkspaces = async () => (await fns()).listWorkspaces.invoke();
 export const listLakehouses = async (workspaceId: string) => (await fns()).listLakehouses.invoke({ workspaceId });
 export const listLakehouseTables = async (workspaceId: string, lakehouseId: string) => (await fns()).listLakehouseTables.invoke({ workspaceId, lakehouseId });
+
+/** Failures caused by Spark / capacity rather than by the notebook's code: worth one more try. */
+export const isTransientFailure = (msg: string | undefined) =>
+  /cancelled the spark session|spark session|livy|capacity|throttl|too many requests|429|temporar|timed? ?out|service unavailable|503/i.test(msg ?? '');
+
+const STATUS_TEXT: Record<string, string> = { NotStarted: 'waiting for Spark to start', Queued: 'queued', InProgress: 'running', Started: 'starting', Deduped: 'queued' };
+/**
+ * runAndWait with a readable status ("waiting for Spark to start · 0:42") and ONE automatic retry when the run failed
+ * for a transient Spark / capacity reason. A failure in the notebook's own code is returned as is.
+ */
+export async function runWithRetry(target: string, parameters: Record<string, string>, onStatus: (s: string) => void) {
+  const t0 = Date.now();
+  const clock = () => { const s = Math.round((Date.now() - t0) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  for (let attempt = 1; ; attempt++) {
+    const j = await runAndWait(target, parameters, (s) => onStatus(`${STATUS_TEXT[s] ?? s} · ${clock()}${attempt > 1 ? ' (retry)' : ''}`), 5000);
+    if (j.status === 'Completed' || attempt >= 2 || !isTransientFailure(j.failureMessage)) return j;
+    onStatus(`Spark stopped the run (${j.failureMessage}); retrying once · ${clock()}`);
+    await new Promise((r) => setTimeout(r, 10000));
+  }
+}
+
+/**
+ * Runs the checks of the given datasets in ONE job (nb_dq_run_selected: one Spark session, then one reporting rebuild).
+ * loadDate (yyyy-mm-dd) limits tables with a load date column to that day and measures freshness at 09:00 of it.
+ */
+export const runChecks = (datasetIds: string[], loadDate: string, onStatus: (s: string) => void) =>
+  runWithRetry('nb_dq_run_selected', {
+    dataset_ids: datasetIds.join(','), load_date: loadDate, as_of_ts: loadDate ? `${loadDate} 09:00:00` : '', pipeline_run_id: 'dq-console',
+  }, onStatus);
 
 /** Starts a job and polls until it ends. Calls onTick with every status seen. */
 export async function runAndWait(target: string, parameters: Record<string, string>, onTick: (s: string) => void, everyMs = 8000) {

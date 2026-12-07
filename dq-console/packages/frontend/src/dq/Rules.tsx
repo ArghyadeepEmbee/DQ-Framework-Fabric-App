@@ -1,18 +1,39 @@
 import { useState } from 'react';
-import { loadConfigLog, runAndWait, saveRuleEdit, type Rule } from './api';
+import { loadConfigLog, runWithRetry, saveRuleEdit, type Rule } from './api';
 import { CHECKS, DIMS, paramText, parseParams } from './catalog';
 import { useDq } from './store';
 import { Badge, ErrorCard, Loading, TABLE_TYPES } from './ui';
 import { useEffect } from 'react';
 import { act } from './DqApp';
 
-/** Applies pending edits now: starts nb_dq_config_sync and waits for it. */
-export async function applyEditsNow(toast: (m: string, ms?: number) => void, reload: () => Promise<void>) {
-  toast('Applying edits…', 60000);
+let applying: Promise<void> | null = null;
+let applyAgain = false;
+/**
+ * Applies pending edits: ONE nb_dq_config_sync at a time. A call while a sync is running does not start a second Spark job;
+ * it waits for the running one and then runs one more sync, which picks up every edit saved in the meantime.
+ */
+export function applyEditsNow(toast: (m: string, ms?: number) => void, reload: () => Promise<void>): Promise<void> {
+  if (applying) {
+    applyAgain = true;
+    toast('Saved. A sync is already running; your change is applied right after it.', 6000);
+    return applying;
+  }
+  applying = (async () => {
+    try { do { applyAgain = false; await runSyncOnce(toast, reload); } while (applyAgain); }
+    finally { applying = null; }
+  })();
+  return applying;
+}
+
+async function runSyncOnce(toast: (m: string, ms?: number) => void, reload: () => Promise<void>) {
+  toast('Applying edits…', 600000);
   const since = Date.now() - 20000; // the sync stamps its log rows when it starts (UTC); allow for clock drift
   try {
-    const j = await runAndWait('nb_dq_config_sync', {}, () => undefined, 6000);
-    if (j.status !== 'Completed') { toast(`Sync ${j.status}${j.failureMessage ? `: ${j.failureMessage}` : ''}`, 10000); await reload(); return; }
+    const j = await runWithRetry('nb_dq_config_sync', {}, (s) => toast(`Applying changes in the background (nb_dq_config_sync): ${s} · you can keep working`, 600000));
+    if (j.status !== 'Completed') {
+      toast(`Edits are saved but not applied yet: the sync ${j.status}${j.failureMessage ? ` (${j.failureMessage})` : ''}. They are applied by the next sync; press "Apply edits now" on the Rules page to try again.`, 15000);
+      await reload(); return;
+    }
     await new Promise((r) => setTimeout(r, 6000)); // give the DQ Model a moment to pick up the new table versions
     await reload();
     const recent = (await loadConfigLog().catch(() => [])).filter((l) => l.ts >= since);
@@ -24,19 +45,11 @@ export async function applyEditsNow(toast: (m: string, ms?: number) => void, rel
   } catch (e) { toast(`Could not apply edits: ${(e as Error).message}`, 8000); }
 }
 
-let syncing = false;
-let syncAgain = false;
 let syncTimer: number | undefined;
-/** Runs the sync shortly after a save (debounced, never two at once) so edits reach dq_rule / dq_dataset without a second click. */
+/** Runs the sync shortly after a save (debounced; applyEditsNow never runs two at once) so edits apply without a second click. */
 export function autoSync(toast: (m: string, ms?: number) => void, reload: () => Promise<void>) {
   window.clearTimeout(syncTimer);
-  syncTimer = window.setTimeout(() => {
-    if (syncing) { syncAgain = true; return; }
-    syncing = true;
-    void (async () => {
-      try { do { syncAgain = false; await applyEditsNow(toast, reload); } while (syncAgain); } finally { syncing = false; }
-    })();
-  }, 2500);
+  syncTimer = window.setTimeout(() => { void applyEditsNow(toast, reload); }, 2500);
 }
 
 export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFilter: (s: string) => void }) {
@@ -75,7 +88,14 @@ export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFi
     <>
       <div className="toolbar">
         <span className="muted">Dataset</span>
-        {['ALL', ...d.datasets.map((x) => x.dataset_id)].map((k) => <button key={k} className={`chip ${dsFilter === k ? 'on' : ''}`} onClick={() => setDsFilter(k)}>{k === 'ALL' ? 'All' : k}</button>)}
+        <select value={d.datasets.some((x) => x.dataset_id === dsFilter) ? dsFilter : 'ALL'} onChange={(e) => setDsFilter(e.target.value)}
+          aria-label="Dataset" style={{ minWidth: 260 }}>
+          <option value="ALL">All datasets ({d.datasets.length})</option>
+          {[...new Set(d.datasets.map((x) => x.lakehouse))].sort().map((lh) => <optgroup key={lh} label={lh}>
+            {d.datasets.filter((x) => x.lakehouse === lh).sort((a, b) => a.dataset_id.localeCompare(b.dataset_id))
+              .map((x) => <option key={x.dataset_id} value={x.dataset_id}>{x.dataset_id}{x.layer ? ` · ${x.layer}` : ''}{x.is_active ? '' : ' (inactive)'}</option>)}
+          </optgroup>)}
+        </select>
         <span style={{ flex: 1 }} /><span className="muted">{list.length} rules · {list.filter(eff).length} active</span>
         <button className="btn sm" onClick={() => void applyEditsNow(d.toast, d.reload)}>Apply edits now</button>
       </div>

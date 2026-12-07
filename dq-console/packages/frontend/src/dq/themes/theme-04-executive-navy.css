@@ -1,0 +1,209 @@
+/* @name Executive navy */
+/* =====================================================================================================
+   theme-04-executive-navy.css  -  "app-UIUX" visual refresh (branch app-UIUX only)
+   Formal, banking-grade look for client presentations: deep navy side rail with a thin gold marker on the
+   current page, white page, IBM Plex Sans, navy primary actions, crisp ruled tables, small-caps labels,
+   restrained status colours. Colour is used to carry meaning, not decoration.
+   Loaded LAST (after dq.css and dq-overrides.css) and restyles only: no element is moved, reordered, hidden
+   or added; no behaviour changes. To adopt: copy into the app's src/dq/ and import it after dq-overrides.css.
+   Note: the fonts come from Google Fonts; where that is blocked the stack falls back to Segoe UI.
+   ===================================================================================================== */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+:root {
+  --bg: #ffffff; --panel: #ffffff; --fill: #f4f6f9; --fill2: #e8ecf2;
+  --ink: #0f1b2d; --ink2: #4f5d6f; --ink3: #8693a3;
+  --line: #dfe4eb; --line2: #edf0f4; --field: #cbd3dd;
+  --navy: #0b2545; --navy2: #13315c;
+  --brand: #1d4e89; --brand2: #163d6b; --brandSoft: #eaf0f8; --ring: rgba(29, 78, 137, .22);
+  --gold: #c9a227;
+  --good: #1e7b4f; --goodSoft: #e6f4ec; --warn: #a15c00; --warnSoft: #fdf3e2;
+  --bad: #b42318; --badSoft: #fdecea; --info: #1d4e89; --infoSoft: #eaf0f8;
+  --r: 8px;
+  --shadow-sm: 0 1px 2px rgba(15, 27, 45, .05);
+  --shadow-md: 0 6px 18px -8px rgba(15, 27, 45, .22);
+  --shadow-lg: 0 18px 48px -16px rgba(11, 37, 69, .35);
+  --font: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+  --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+}
+
+body { font-family: var(--font); font-size: 14px; color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
+::selection { background: rgba(29, 78, 137, .16); }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
+* { scrollbar-width: thin; scrollbar-color: #c5cdd8 transparent; }
+
+/* ---------------------------------------------------------------- side rail: navy, gold marker on the current page */
+.app { grid-template-columns: 80px minmax(0, 1fr) !important; }
+.rail { background: linear-gradient(180deg, var(--navy) 0%, #0d2b50 100%); border-right: 0; padding-top: 14px; gap: 4px; }
+.rail button {
+  position: relative; width: 72px; height: 58px; border-radius: 6px; gap: 5px;
+  color: #a9b8cc; font-size: 10.5px; font-weight: 500; letter-spacing: .02em; transition: background .15s ease, color .15s ease;
+}
+.rail button svg { width: 21px; height: 21px; }
+.rail button:hover { background: rgba(255, 255, 255, .06); color: #e6edf6; }
+.rail button.on { background: rgba(255, 255, 255, .10); color: #fff; font-weight: 600; }
+.rail button.on::before { content: ""; position: absolute; left: -4px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--gold); }
+.rail button:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+
+/* ---------------------------------------------------------------- header + underline tabs */
+.itemhead { background: #fff; border-bottom: 1px solid var(--line); padding: 20px 32px 0; }
+.itemhead .row { gap: 14px; }
+.itemicon { width: 40px; height: 40px; border-radius: 8px; background: var(--navy); color: #fff; box-shadow: inset 0 -2px 0 var(--gold); }
+.itemhead h1 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; color: var(--navy); }
+.itemhead .meta { color: var(--ink2); font-size: 12.5px; margin-top: 2px; }
+.itemhead .meta b { color: var(--ink); font-weight: 600; }
+.tabs { gap: 4px; margin-top: 14px; }
+.tabs button {
+  position: relative; padding: 11px 14px 12px; border: 0; border-bottom: 0; background: none; border-radius: 0;
+  color: var(--ink2); font-size: 13.5px; font-weight: 500; transition: color .15s ease;
+}
+.tabs button:hover { color: var(--navy); }
+.tabs button.on { color: var(--navy); font-weight: 600; }
+.tabs button.on::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 3px; background: var(--brand); }
+.tabs button:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+
+.ribbon { background: #fff; border-bottom: 1px solid var(--line); padding: 12px 32px; gap: 8px; }
+.ribbon:empty { padding: 0; border-bottom: 0; }
+.content { padding: 24px 32px 48px; background: #fff; }
+
+/* ---------------------------------------------------------------- buttons & links */
+.btn {
+  border: 1px solid var(--field); background: #fff; color: var(--ink); border-radius: 6px;
+  padding: 7px 14px; font-size: 13px; font-weight: 500; gap: 7px;
+  transition: background .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.btn:hover { background: var(--fill); border-color: #b4bfcc; }
+.btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); }
+.btn.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
+.btn.pri:hover { background: var(--brand2); border-color: var(--brand2); }
+.btn.sm { padding: 4px 10px; font-size: 12px; }
+.btn svg { width: 15px; height: 15px; }
+.btn:disabled { opacity: .45; }
+.btn.danger { color: var(--bad); border-color: #e8c3bf; }
+.btn.danger:hover { background: var(--badSoft); border-color: #d99a93; }
+.btn.pri.danger-fill { background: var(--bad); border-color: var(--bad); color: #fff; }
+.link { color: var(--brand); font-weight: 500; }
+.link:hover { color: var(--brand2); text-decoration: underline; text-underline-offset: 2px; }
+.x { width: 32px; height: 32px; border-radius: 6px; color: var(--ink2); font-size: 18px; }
+.x:hover { background: var(--fill); color: var(--ink); }
+
+/* ---------------------------------------------------------------- cards */
+.grid { gap: 16px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 18px 20px; box-shadow: var(--shadow-sm); }
+.card h3 { font-size: 14.5px; font-weight: 600; color: var(--navy); margin: 0 0 12px; }
+.dscard { transition: box-shadow .2s ease, border-color .2s ease; }
+.dscard:hover { box-shadow: var(--shadow-md); border-color: #c3ccd8; }
+.dsname { font-weight: 600; color: var(--navy); }
+.facts b { font-weight: 600; }
+
+/* KPI tiles: small-caps label, a slim rule on top (navy, or the status colour) */
+.kpi .lbl { color: var(--ink2); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.kpi .val { font-size: 28px; font-weight: 600; letter-spacing: -.01em; margin-top: 10px; font-variant-numeric: tabular-nums; color: var(--navy); }
+.kpi .note { color: var(--ink3); font-size: 12px; margin-top: 8px; }
+.kpis { gap: 12px; }
+.kpis .kpi { padding: 16px 18px; border-top: 3px solid var(--navy); }
+.kpis .kpi.crit { border-top-color: var(--bad); }
+.kpis .kpi.warn { border-top-color: #d08a1e; }
+.kpis .kpi.info { border-top-color: #4f7cb8; }
+
+/* ---------------------------------------------------------------- badges & chips */
+.badge { border-radius: 4px; padding: 2px 8px; font-size: 11.5px; font-weight: 600; }
+.b-neutral, .b-Ignored { background: var(--fill); color: var(--ink2); }
+.chip { border: 1px solid var(--field); border-radius: 6px; padding: 4px 11px; font-size: 12px; font-weight: 500; background: #fff; color: var(--ink2); }
+.chip:hover { border-color: #b4bfcc; color: var(--ink); }
+.chip.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+
+/* ---------------------------------------------------------------- tables: ruled, small-caps header */
+th {
+  background: var(--fill); color: var(--ink2); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+  padding: 10px 12px; border-bottom: 1px solid var(--line);
+}
+td { padding: 11px 12px; border-bottom: 1px solid var(--line2); }
+tbody tr:last-child td { border-bottom: 0; }
+tr.click:hover td, tbody tr:hover td { background: #f8fafc; }
+tr.sel td, tr.sel:hover td { background: var(--brandSoft); }
+.card > table:first-child thead th:first-child, .tablewrap > table thead th:first-child { border-top-left-radius: 7px; }
+.card > table:first-child thead th:last-child, .tablewrap > table thead th:last-child { border-top-right-radius: 7px; }
+.mono { font-family: var(--mono); font-size: 12px; color: var(--navy2); }
+.bar { height: 6px; background: var(--fill2); border-radius: 3px; }
+.bar i { border-radius: 3px; }
+.bar .th { background: var(--navy); width: 2px; }
+
+/* ---------------------------------------------------------------- form controls */
+.toolbar select, .toolbar input, .field input, .field select, .field textarea,
+.filters select, .pick-head select, .pick.custom textarea,
+.main select, .drawer select, .main input[type="text"], .main input[type="date"], .main input[type="number"], .main input:not([type]),
+.drawer input[type="text"], .drawer input[type="date"], .drawer input[type="number"], .drawer input:not([type]), .drawer textarea {
+  border: 1px solid var(--field); border-radius: 6px; background-color: #fff; color: var(--ink);
+  padding: 7px 10px; font-size: 13px; transition: border-color .15s ease, box-shadow .15s ease;
+}
+.main select:not([multiple]), .drawer select:not([multiple]) {
+  -webkit-appearance: none; appearance: none; padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%234f5d6f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 11px center;
+}
+.main select:hover, .main input:hover, .drawer select:hover, .drawer input:hover { border-color: #9fabba; }
+.main select:focus, .main input:focus, .main textarea:focus, .drawer select:focus, .drawer input:focus, .drawer textarea:focus {
+  outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--ring);
+}
+.main input[type="checkbox"], .drawer input[type="checkbox"] { box-shadow: none; }
+.field label { font-size: 12px; font-weight: 600; color: var(--ink); }
+.field .hint { color: var(--ink3); }
+
+.switch { width: 36px; height: 20px; border-radius: 999px; background: #c5cdd8; }
+.switch::after { top: 3px; left: 3px; width: 14px; height: 14px; box-shadow: 0 1px 2px rgba(15, 27, 45, .3); }
+.switch.on { background: var(--brand); }
+.switch.on::after { left: 19px; }
+
+.steps { gap: 4px; }
+.steps div { border-bottom: 3px solid var(--line); color: var(--ink3); font-weight: 600; }
+.steps div.on { color: var(--navy); border-color: var(--brand); }
+.steps div.done { color: var(--ink2); border-color: #8fa7c6; }
+pre.json { background: var(--fill); border: 1px solid var(--line); border-radius: 6px; font-family: var(--mono); }
+
+/* ---------------------------------------------------------------- drawer */
+.scrim { background: rgba(11, 37, 69, .35); }
+.drawer { box-shadow: var(--shadow-lg); border-radius: 0; border-top: 3px solid var(--navy); }
+.drawer header { padding: 16px 24px; border-bottom: 1px solid var(--line); }
+.drawer header h2 { font-size: 17px; font-weight: 600; color: var(--navy); }
+.drawer .body { padding: 20px 24px; }
+.drawer footer { padding: 12px 24px; border-top: 1px solid var(--line); background: var(--fill); }
+.colcard { border: 1px solid var(--line); border-radius: 8px; }
+.addrule { border: 1px dashed #9fb3cc; color: var(--brand); background: #fff; border-radius: 6px; font-weight: 600; }
+.addrule:hover { background: var(--brandSoft); border-color: var(--brand); }
+.pick.custom { background: #f8fafc; border-left: 3px solid var(--brand); }
+.card.selbar { background: var(--brandSoft); border-color: #c9d7ea; box-shadow: none; }
+
+/* ---------------------------------------------------------------- log, progress, toast, banners */
+.log { background: #0b1a2e; color: #dbe4f0; border-radius: 6px; font-family: var(--mono); }
+.log .ok { color: #6fcf97; } .log .er { color: #f08a80; } .log .wa { color: #f2c46d; } .log .dim { color: #7d8ca0; }
+.progress { height: 4px; background: var(--fill2); border-radius: 2px; }
+.progress i { background: var(--brand); }
+.toast { background: var(--navy); color: #fff; border-radius: 6px; padding: 11px 16px; box-shadow: var(--shadow-lg); border-left: 3px solid var(--gold); }
+.banner { background: var(--brandSoft); border: 1px solid #c9d7ea; border-radius: 6px; color: var(--ink); }
+.banner.bad { background: var(--badSoft); border-color: #efc2bd; }
+
+/* ---------------------------------------------------------------- Overview bits */
+.filters label, .calpick label { font-size: 11px; font-weight: 600; color: var(--ink2); text-transform: uppercase; letter-spacing: .06em; }
+.calbtn { border: 1px solid var(--field); border-radius: 6px; padding: 7px 10px; font-size: 13px; }
+.calbtn.on { border-color: var(--brand); background: var(--brandSoft); color: var(--navy); font-weight: 600; }
+.calpop { border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-lg); }
+.calgrid .day { border-radius: 4px; }
+.calgrid .day:hover:not(:disabled) { background: var(--fill); }
+.calgrid .day.sel { background: var(--navy); color: #fff; }
+.stagecol { background: var(--fill); border: 1px solid var(--line2); border-radius: 8px; }
+.stagehead b { color: var(--navy); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; font-size: 12px; }
+.dsstats .big { font-weight: 600; color: var(--navy); }
+.trend .grid { stroke: var(--line2); }
+.trend .axis { fill: var(--ink3); }
+.trend .line { stroke: var(--brand); }
+.trend .area { fill: var(--brand); fill-opacity: .08; }
+.trend .tip { border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow-md); }
+.rowmenu-pop { border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow-lg); }
+.rowmenu-pop button:hover { background: var(--fill); }
+
+svg[role="img"] circle[stroke="#eee"] { stroke: var(--fill2); }
+svg[role="img"] text[fill="#242424"] { fill: var(--navy); }
+
+/* the closed drawer sits just off-screen: drop its shadow so no grey strip shows at the right edge */
+.drawer:not(.on) { box-shadow: none; border-top-color: transparent; }

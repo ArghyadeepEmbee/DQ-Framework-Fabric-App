@@ -118,6 +118,122 @@
       "capabilities": []
     },
     {
+      "name": "getSchedules",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "getSchedules"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<ScheduleInfo[]>",
+        "fabricFunctionParameters": [
+          {
+            "name": "target",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'getSchedules',\r\n  async (target: string, ctx: Ctx): Promise<ScheduleInfo[]> => {\r\n    const res = await fabric(ctx, await schedulable(ctx, target));\r\n    if (!res.ok) throw new Error(`Could not read the schedule of ${target}: HTTP ${res.status} ${await res.text()}`);\r\n    return (((await res.json()) as { value?: FabricSchedule[] }).value ?? []).map(toInfo);\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "setScheduleEnabled",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "setScheduleEnabled"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<ScheduleInfo>",
+        "fabricFunctionParameters": [
+          {
+            "name": "target",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "scheduleId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "enabled",
+            "dataType": "boolean",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'setScheduleEnabled',\r\n  async (target: string, scheduleId: string, enabled: boolean, ctx: Ctx): Promise<ScheduleInfo> => {\r\n    if (!/^[0-9a-fA-F-]{36}$/.test(scheduleId)) throw new Error('scheduleId must be a GUID');\r\n    const path = `${await schedulable(ctx, target)}/${scheduleId}`;\r\n    const cur = await fabric(ctx, path);\r\n    if (!cur.ok) throw new Error(`Could not read the schedule: HTTP ${cur.status} ${await cur.text()}`);\r\n    const s = (await cur.json()) as FabricSchedule;\r\n    const res = await fabric(ctx, path, { method: 'PATCH', body: JSON.stringify({ enabled: !!enabled, configuration: s.configuration }) });\r\n    if (!res.ok) throw new Error(`Fabric refused to ${enabled ? 'turn on' : 'turn off'} the schedule: HTTP ${res.status} ${await res.text()}`);\r\n    // read it back so the app shows what Fabric really holds\r\n    const after = await fabric(ctx, path);\r\n    return toInfo(after.ok ? ((await after.json()) as FabricSchedule) : { ...s, enabled: !!enabled });\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
       "name": "listWorkspaces",
       "scriptFile": "src\\function_app.ts",
       "bindings": [
