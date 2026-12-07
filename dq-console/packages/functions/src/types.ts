@@ -81,6 +81,14 @@ export type AppFunctionsSchema = {
     input: { datasetId: string; previousStage: string; dataOwner: string; dataEngineer1: string; dataEngineer2: string };
     output: { datasetId: string; previousStage: string; dataOwner: string; dataEngineer1: string; dataEngineer2: string; updatedBy: string; updatedAt: string };
   };
+  governanceSummary: {
+    input: { refresh: boolean };
+    output: { generatedAt: string; viewer: string; tokenUser: string; tokenIsUser: boolean; workspaces: { id: string; name: string; role: string; licensing: string; region: string; items: number; noDescription: number; error: string }[]; items: { id: string; name: string; type: string; workspaceId: string; hasDescription: boolean }[]; models: { id: string; name: string; workspaceId: string; owner: string; refreshable: boolean; lastRefresh: string; lastStatus: string; lastError: string; webUrl: string }[]; truncated: boolean };
+  };
+  governanceAdmin: {
+    input: { refresh: boolean };
+    output: { isAdmin: boolean; reason: string; generatedAt: string; workspacesScanned: number; workspacesTotal: number; items: number; labeled: number; certified: number; promoted: number; withDescription: number; byType: { type: string; items: number; labeled: number; endorsed: number }[]; unlabeledTop: { workspace: string; items: number; unlabeled: number }[]; domains: { id: string; name: string }[] };
+  };
   listSuggestions: {
     input: Record<string, never>;
     output: { datasetId: string; ruleId: string; recordKey: string; previousStage: string; verdict: string; currentValue: string; previousValue: string; suggestion: string; runId: string }[];

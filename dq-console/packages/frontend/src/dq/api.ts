@@ -350,6 +350,11 @@ export type DatasetSetting = Awaited<ReturnType<typeof listDatasetSettings>>[num
 export const listDatasetSettings = async () => (await fns()).listDatasetSettings.invoke();
 export const saveDatasetSettings = async (s: { datasetId: string; previousStage: string; dataOwner: string; dataEngineer1: string; dataEngineer2: string }) =>
   (await fns()).saveDatasetSettings.invoke(s);
+// data governance (read with the signed-in user's Fabric permissions; the tenant view only for Fabric administrators)
+export type GovSummary = Awaited<ReturnType<typeof governanceSummary>>;
+export const governanceSummary = async (refresh = false) => (await fns()).governanceSummary.invoke({ refresh });
+export type GovAdmin = Awaited<ReturnType<typeof governanceAdmin>>;
+export const governanceAdmin = async (refresh = false) => (await fns()).governanceAdmin.invoke({ refresh });
 export type Suggestion = Awaited<ReturnType<typeof listSuggestions>>[number];
 export const listSuggestions = async () => (await fns()).listSuggestions.invoke();
 export const listWorkspaces = async () => (await fns()).listWorkspaces.invoke();

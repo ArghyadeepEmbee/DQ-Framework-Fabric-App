@@ -507,6 +507,188 @@ udf.func(
   [],
 );
 
+// ---------------------------------------------------------------- data governance (like OneLake catalog → Govern)
+// Everything here is read with the caller's Fabric token, so each user sees the workspaces and items they can access.
+// The tenant-wide part (sensitivity labels, endorsement, all workspaces) needs a Fabric administrator: it is only
+// returned when the admin APIs accept the caller.
+const PBI = 'https://api.powerbi.com/v1.0/myorg';
+async function pbi(ctx: Ctx, path: string, init?: RequestInit): Promise<Response> {
+  // the Power BI REST API accepts the Fabric token (same service)
+  return fetch(`${PBI}${path}`, { ...init, headers: { Authorization: `Bearer ${ctx.Tokens.Fabric}`, 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
+}
+/** Runs async jobs with at most `n` in flight (keeps Fabric API rate limits happy). */
+async function pool<T, R>(items: T[], n: number, f: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; out[k] = await f(items[k]); } }));
+  return out;
+}
+/** Who the Fabric token belongs to (decoded only to show it; Fabric itself enforces access). */
+function tokenIdentity(token: string): { upn: string; isUser: boolean } {
+  try {
+    const p = JSON.parse(Buffer.from(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')) as Record<string, string>;
+    const upn = p.upn || p.unique_name || p.preferred_username || '';
+    return { upn: upn.toLowerCase(), isUser: !!upn };
+  } catch { return { upn: '', isUser: false }; }
+}
+async function fabricAll<T>(ctx: Ctx, path: string, key = 'value'): Promise<T[]> {
+  const out: T[] = [];
+  let url = path;
+  for (let page = 0; url && page < 50; page++) {
+    const res = await fabric(ctx, url);
+    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+    const body = (await res.json()) as Record<string, unknown> & { continuationUri?: string; continuationToken?: string };
+    out.push(...((body[key] as T[]) ?? []));
+    url = body.continuationUri ? body.continuationUri.replace(FABRIC, '') : body.continuationToken ? `${path}${path.includes('?') ? '&' : '?'}continuationToken=${encodeURIComponent(body.continuationToken)}` : '';
+  }
+  return out;
+}
+
+type GovWorkspace = { id: string; name: string; role: string; licensing: string; region: string; items: number; noDescription: number; error: string };
+type GovItem = { id: string; name: string; type: string; workspaceId: string; hasDescription: boolean };
+type GovModel = { id: string; name: string; workspaceId: string; owner: string; refreshable: boolean; lastRefresh: string; lastStatus: string; lastError: string; webUrl: string };
+type GovSummary = { generatedAt: string; viewer: string; tokenUser: string; tokenIsUser: boolean; workspaces: GovWorkspace[]; items: GovItem[]; models: GovModel[]; truncated: boolean };
+const govCache = new Map<string, { at: number; data: GovSummary }>();
+const GOV_MAX_WORKSPACES = 300;
+
+/** The caller's data estate: workspaces (with their role), items, semantic models with owner and last refresh. Cached 5 minutes. */
+udf.func(
+  'governanceSummary',
+  async (refresh: boolean, ctx: Ctx): Promise<GovSummary> => {
+    const viewer = callerEmail(ctx);
+    const hit = govCache.get(viewer);
+    if (!refresh && hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.data;
+    const who = tokenIdentity(ctx.Tokens.Fabric);
+    type WS = { id: string; displayName: string; type?: string; capacityRegion?: string; licensingInfo?: { licensingMode?: string } };
+    const roleOf = new Map<string, string>();
+    const all = new Map<string, WS>();
+    for (const role of ['Admin', 'Member', 'Contributor', 'Viewer']) {
+      for (const w of await fabricAll<WS>(ctx, `/workspaces?roles=${role}`)) { if (!roleOf.has(w.id)) roleOf.set(w.id, role); all.set(w.id, w); }
+    }
+    const list = [...all.values()].sort((a, b) => a.displayName.localeCompare(b.displayName));
+    const truncated = list.length > GOV_MAX_WORKSPACES;
+    const scope = list.slice(0, GOV_MAX_WORKSPACES);
+    const items: GovItem[] = [];
+    const models: GovModel[] = [];
+    const workspaces = await pool(scope, 6, async (w): Promise<GovWorkspace> => {
+      const base: GovWorkspace = { id: w.id, name: w.displayName, role: roleOf.get(w.id) ?? '', licensing: w.licensingInfo?.licensingMode ?? '', region: w.capacityRegion ?? '', items: 0, noDescription: 0, error: '' };
+      try {
+        const its = await fabricAll<{ id: string; displayName: string; type: string; description?: string }>(ctx, `/workspaces/${w.id}/items`);
+        for (const it of its) items.push({ id: it.id, name: it.displayName, type: it.type, workspaceId: w.id, hasDescription: !!(it.description ?? '').trim() });
+        base.items = its.length; base.noDescription = its.filter((x) => !(x.description ?? '').trim()).length;
+        if (its.some((x) => x.type === 'SemanticModel')) {
+          const r = await pbi(ctx, `/groups/${w.id}/datasets`);
+          if (r.ok) {
+            type DS = { id: string; name: string; configuredBy?: string; isRefreshable?: boolean; webUrl?: string };
+            for (const ds of ((await r.json()) as { value: DS[] }).value) {
+              models.push({ id: ds.id, name: ds.name, workspaceId: w.id, owner: (ds.configuredBy ?? '').toLowerCase(), refreshable: !!ds.isRefreshable, lastRefresh: '', lastStatus: '', lastError: '', webUrl: ds.webUrl ?? '' });
+            }
+          }
+        }
+      } catch (e) { base.error = (e as Error).message; }
+      return base;
+    });
+    // last refresh of each refreshable semantic model
+    await pool(models.filter((m) => m.refreshable).slice(0, 150), 6, async (m) => {
+      try {
+        const r = await pbi(ctx, `/groups/${m.workspaceId}/datasets/${m.id}/refreshes?$top=1`);
+        if (!r.ok) return;
+        const last = ((await r.json()) as { value: { status?: string; endTime?: string; startTime?: string; serviceExceptionJson?: string }[] }).value[0];
+        if (last) {
+          m.lastStatus = last.status ?? ''; m.lastRefresh = last.endTime || last.startTime || '';
+          try { m.lastError = last.serviceExceptionJson ? String((JSON.parse(last.serviceExceptionJson) as { errorDescription?: string; errorCode?: string }).errorDescription ?? (JSON.parse(last.serviceExceptionJson) as { errorCode?: string }).errorCode ?? '') : ''; } catch { m.lastError = ''; }
+        }
+      } catch { /* refresh history not readable: left empty */ }
+    });
+    const data: GovSummary = { generatedAt: new Date().toISOString(), viewer, tokenUser: who.upn, tokenIsUser: who.isUser, workspaces, items, models, truncated };
+    govCache.set(viewer, { at: Date.now(), data });
+    return data;
+  },
+  [],
+);
+
+type GovAdmin = {
+  isAdmin: boolean; reason: string; generatedAt: string; workspacesScanned: number; workspacesTotal: number;
+  items: number; labeled: number; certified: number; promoted: number; withDescription: number;
+  byType: { type: string; items: number; labeled: number; endorsed: number }[];
+  unlabeledTop: { workspace: string; items: number; unlabeled: number }[];
+  domains: { id: string; name: string }[];
+};
+const adminCache = new Map<string, { at: number; data: GovAdmin }>();
+const ADMIN_SCAN_LIMIT = 500;
+
+/**
+ * Tenant-wide governance for Fabric administrators: scans up to 500 workspaces with the admin scanner API
+ * (sensitivity labels, endorsement, descriptions per item) and lists domains. Non-admins get isAdmin = false.
+ * Cached 30 minutes per user.
+ */
+udf.func(
+  'governanceAdmin',
+  async (refresh: boolean, ctx: Ctx): Promise<GovAdmin> => {
+    const viewer = callerEmail(ctx);
+    const hit = adminCache.get(viewer);
+    if (!refresh && hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.data;
+    const empty: GovAdmin = { isAdmin: false, reason: '', generatedAt: new Date().toISOString(), workspacesScanned: 0, workspacesTotal: 0, items: 0, labeled: 0,
+      certified: 0, promoted: 0, withDescription: 0, byType: [], unlabeledTop: [], domains: [] };
+    const mod = await pbi(ctx, '/admin/workspaces/modified?excludePersonalWorkspaces=true&excludeInActiveWorkspaces=true');
+    if (mod.status === 401 || mod.status === 403) return { ...empty, reason: 'You are not a Fabric administrator, so the tenant-wide view is not available.' };
+    if (!mod.ok) return { ...empty, reason: `The admin API refused the request: HTTP ${mod.status}` };
+    const ids = ((await mod.json()) as { id: string }[]).map((x) => x.id);
+    const scanIds = ids.slice(0, ADMIN_SCAN_LIMIT);
+    type Art = { id?: string; name?: string; description?: string; sensitivityLabel?: { labelId?: string }; endorsementDetails?: { endorsement?: string } };
+    type ScanWs = { id: string; name?: string } & Record<string, unknown>;
+    const scanned: ScanWs[] = [];
+    for (let i = 0; i < scanIds.length; i += 100) {
+      const start = await pbi(ctx, '/admin/workspaces/getInfo?lineage=false&datasourceDetails=false&datasetSchema=false&datasetExpressions=false&getArtifactUsers=false',
+        { method: 'POST', body: JSON.stringify({ workspaces: scanIds.slice(i, i + 100) }) });
+      if (!start.ok) return { ...empty, isAdmin: true, reason: `The workspace scan could not start: HTTP ${start.status} ${await start.text()}` };
+      const scanId = ((await start.json()) as { id: string }).id;
+      for (let t = 0; t < 40; t++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        const st = await pbi(ctx, `/admin/workspaces/scanStatus/${scanId}`);
+        const s = st.ok ? ((await st.json()) as { status: string }).status : 'Failed';
+        if (s === 'Succeeded') break;
+        if (s === 'Failed') return { ...empty, isAdmin: true, reason: 'The workspace scan failed.' };
+      }
+      const res = await pbi(ctx, `/admin/workspaces/scanResult/${scanId}`);
+      if (res.ok) scanned.push(...(((await res.json()) as { workspaces?: ScanWs[] }).workspaces ?? []));
+    }
+    const byType = new Map<string, { type: string; items: number; labeled: number; endorsed: number }>();
+    let items = 0, labeled = 0, certified = 0, promoted = 0, withDescription = 0;
+    const perWs: { workspace: string; items: number; unlabeled: number }[] = [];
+    for (const w of scanned) {
+      let wi = 0, wu = 0;
+      for (const [k, v] of Object.entries(w)) {
+        if (!Array.isArray(v) || ['users', 'tags'].includes(k)) continue;
+        for (const a of v as Art[]) {
+          if (!a || typeof a !== 'object' || !a.id) continue;
+          const type = k.replace(/s$/, '').replace(/^./, (c) => c.toUpperCase());
+          const t = byType.get(type) ?? { type, items: 0, labeled: 0, endorsed: 0 };
+          const lab = !!a.sensitivityLabel?.labelId; const end = a.endorsementDetails?.endorsement ?? '';
+          t.items++; if (lab) t.labeled++; if (end && end !== 'None') t.endorsed++;
+          byType.set(type, t);
+          items++; wi++; if (lab) labeled++; else wu++;
+          if (end === 'Certified') certified++; else if (end === 'Promoted') promoted++;
+          if ((a.description ?? '').trim()) withDescription++;
+        }
+      }
+      perWs.push({ workspace: String(w.name ?? w.id), items: wi, unlabeled: wu });
+    }
+    let domains: { id: string; name: string }[] = [];
+    try {
+      const d = await fabric(ctx, '/admin/domains');
+      if (d.ok) domains = (((await d.json()) as { domains?: { id: string; displayName: string }[] }).domains ?? []).map((x) => ({ id: x.id, name: x.displayName }));
+    } catch { domains = []; }
+    const data: GovAdmin = { isAdmin: true, reason: ids.length > ADMIN_SCAN_LIMIT ? `Scanned the first ${ADMIN_SCAN_LIMIT} of ${ids.length} workspaces.` : '',
+      generatedAt: new Date().toISOString(), workspacesScanned: scanned.length, workspacesTotal: ids.length, items, labeled, certified, promoted, withDescription,
+      byType: [...byType.values()].sort((a, b) => b.items - a.items), unlabeledTop: perWs.filter((x) => x.unlabeled).sort((a, b) => b.unlabeled - a.unlabeled).slice(0, 10), domains };
+    adminCache.set(viewer, { at: Date.now(), data });
+    await audit(ctx, 'Settings', 'Tenant governance scan', 'admin scanner', `${scanned.length} workspaces, ${items} items`, 'Completed');
+    return data;
+  },
+  [],
+);
+
 // ---------------------------------------------------------------- previous-stage suggestions (written by the DQ engine)
 type Suggestion = { datasetId: string; ruleId: string; recordKey: string; previousStage: string; verdict: string; currentValue: string; previousValue: string; suggestion: string; runId: string };
 udf.func(
