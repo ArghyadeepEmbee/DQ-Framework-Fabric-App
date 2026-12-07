@@ -59,19 +59,11 @@ export type AppFunctionsSchema = {
   };
   getAppSettings: {
     input: Record<string, never>;
-    output: { auditRetentionDays: number; alertFlowSet: boolean; alertFlowHost: string };
+    output: { auditRetentionDays: number };
   };
   setAuditRetention: {
     input: { days: number };
     output: { auditRetentionDays: number };
-  };
-  setAlertFlow: {
-    input: { url: string };
-    output: { alertFlowSet: boolean; alertFlowHost: string };
-  };
-  sendTestAlert: {
-    input: Record<string, never>;
-    output: { result: string };
   };
   listDatasetSettings: {
     input: Record<string, never>;

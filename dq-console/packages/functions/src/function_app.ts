@@ -119,10 +119,7 @@ async function sendAlert(ctx: Ctx, to: string[], event: string, datasetId: strin
   try {
     if (!rcpt.length) return 'no recipients';
     const url = await getSetting(ctx, 'alert_flow_url');
-    if (!url) {
-      await audit(ctx, 'Alerts', `Alert not sent: ${event}`, datasetId, `to ${rcpt.join(', ')} · no mail flow is set (Audit log → Settings)`, 'Skipped');
-      return 'no mail flow';
-    }
+    if (!url) return 'e-mail alerts are off';           // no mail flow configured: alerts are off, nothing is logged
     const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#242424">
       <h2 style="font-size:18px;margin:0 0 12px">${esc(subject)}</h2>
       <table style="border-collapse:collapse">${lines.map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0;color:#616161">${esc(k)}</td><td style="padding:4px 0"><b>${esc(v)}</b></td></tr>`).join('')}</table>
@@ -415,15 +412,12 @@ udf.func(
 );
 
 // ---------------------------------------------------------------- settings: audit retention, mail flow
-type AppSettings = { auditRetentionDays: number; alertFlowSet: boolean; alertFlowHost: string };
+type AppSettings = { auditRetentionDays: number };
 udf.func(
   'getAppSettings',
   async (ctx: Ctx): Promise<AppSettings> => {
     const days = Number(await getSetting(ctx, 'audit_retention_days')) || RETENTION_DEFAULT;
-    const url = await getSetting(ctx, 'alert_flow_url');
-    let host = '';
-    try { host = url ? new URL(url).host : ''; } catch { host = ''; }
-    return { auditRetentionDays: Math.min(RETENTION_MAX, Math.max(RETENTION_MIN, days)), alertFlowSet: !!url, alertFlowHost: host };
+    return { auditRetentionDays: Math.min(RETENTION_MAX, Math.max(RETENTION_MIN, days)) };
   },
   [],
 );
@@ -438,33 +432,6 @@ udf.func(
     await setSetting(ctx, 'audit_retention_days', String(d));
     await audit(ctx, 'Settings', 'Audit retention changed', 'audit_retention_days', `${before} → ${d} days`, 'Saved');
     return { auditRetentionDays: d };
-  },
-  [],
-);
-
-/** The mail flow webhook alerts are posted to ('' removes it). Only https URLs are accepted. The URL is never returned. */
-udf.func(
-  'setAlertFlow',
-  async (url: string, ctx: Ctx): Promise<{ alertFlowSet: boolean; alertFlowHost: string }> => {
-    const u = url.trim();
-    if (u) {
-      let parsed: URL;
-      try { parsed = new URL(u); } catch { throw new Error('That is not a valid URL'); }
-      if (parsed.protocol !== 'https:') throw new Error('The mail flow URL must start with https://');
-    }
-    await setSetting(ctx, 'alert_flow_url', u || null);
-    await audit(ctx, 'Settings', u ? 'Alert mail flow set' : 'Alert mail flow removed', 'alert_flow_url', u ? new URL(u).host : '', 'Saved');
-    return { alertFlowSet: !!u, alertFlowHost: u ? new URL(u).host : '' };
-  },
-  [],
-);
-
-/** Sends a test alert to the signed-in user. */
-udf.func(
-  'sendTestAlert',
-  async (ctx: Ctx): Promise<{ result: string }> => {
-    const me = callerEmail(ctx);
-    return { result: await sendAlert(ctx, [me], 'Test alert', '', 'Test alert from the DQ Console', [['Sent to', me], ['Purpose', 'Checks that alert e-mails arrive']]) };
   },
   [],
 );

@@ -440,7 +440,7 @@ function DatasetWizard({ edit }: { edit?: Dataset }) {
             <PersonPick label="Data engineer 1" value={eng1} onChange={setEng1} people={people[wsId]} disabled={working} />
             <PersonPick label="Data engineer 2" value={eng2} onChange={setEng2} people={people[wsId]} disabled={working} />
           </div>
-          <div className="hint" style={{ marginTop: -4, marginBottom: 8 }}>The data owner and data engineers get an e-mail when rules fail, a rule is edited, or a quarantined record is put in review, marked fixed or accepted.</div>
+          <div className="hint" style={{ marginTop: -4, marginBottom: 8 }}>The data owner and data engineers are the people responsible for this dataset; it appears under Governance → Data quality you own for them.</div>
           {!isEdit && table && <div className="hint">Dataset name: <span className="mono">{datasetId}</span>{taken && ' — already registered (use Edit in the list)'}</div>}
           {!isEdit && !!earlier?.length && <div className="banner" style={{ marginTop: 8 }}>
             This table was profiled {profiledAgo(earlier[0].profiled_at)} ({earlier[0].row_count.toLocaleString()} rows, {earlier.length} columns). Use that profile, or profile again for fresh numbers.</div>}

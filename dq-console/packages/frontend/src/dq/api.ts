@@ -344,8 +344,6 @@ export const saveDailySchedule = async (target: string, time: string, enabled: b
 export type AppSettings = Awaited<ReturnType<typeof getAppSettings>>;
 export const getAppSettings = async () => (await fns()).getAppSettings.invoke();
 export const setAuditRetention = async (days: number) => (await fns()).setAuditRetention.invoke({ days });
-export const setAlertFlow = async (url: string) => (await fns()).setAlertFlow.invoke({ url });
-export const sendTestAlert = async () => (await fns()).sendTestAlert.invoke();
 export type DatasetSetting = Awaited<ReturnType<typeof listDatasetSettings>>[number];
 export const listDatasetSettings = async () => (await fns()).listDatasetSettings.invoke();
 export const saveDatasetSettings = async (s: { datasetId: string; previousStage: string; dataOwner: string; dataEngineer1: string; dataEngineer2: string }) =>

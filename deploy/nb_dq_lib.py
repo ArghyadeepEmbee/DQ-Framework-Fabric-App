@@ -277,14 +277,13 @@ def alert_run(conn, ds, setting, run_id, status, score, rows):
     _audit(conn, "Run", "Checks completed", dataset_id, f"{status} · score {score} · {len(failed)} of {len(rows)} rules failing · run {run_id}",
            "Completed" if status == "Passed" else "Failed" if status in ("Failed", "Error") else status)
     if not failed: return "no failures"
+    # e-mail alerts are only sent when a mail flow is configured (dbo.app_setting alert_flow_url); otherwise they are off
+    url = (_cfg_one(conn, "SELECT setting_value FROM dbo.app_setting WHERE setting_key = 'alert_flow_url'").get("setting_value") or "")
+    if not url: return "e-mail alerts are off"
     s = setting or {}
     rcpt = list(dict.fromkeys(e.strip().lower() for e in (s.get("data_owner") or ds.get("owner_email") or "", s.get("data_engineer_1") or "", s.get("data_engineer_2") or "") if e and "@" in e))
     event = f"Rules failing ({status})"
-    if not rcpt:
-        _audit(conn, "Alerts", f"Alert not sent: {event}", dataset_id, "no data owner or data engineer is set for the dataset", "Skipped"); return "no recipients"
-    url = (_cfg_one(conn, "SELECT setting_value FROM dbo.app_setting WHERE setting_key = 'alert_flow_url'").get("setting_value") or "")
-    if not url:
-        _audit(conn, "Alerts", f"Alert not sent: {event}", dataset_id, f"to {', '.join(rcpt)} · no mail flow is set (Audit log → Settings)", "Skipped"); return "no mail flow"
+    if not rcpt: return "no recipients"
     import html as _h, requests
     lines = "".join(f"<tr><td style='padding:3px 14px 3px 0'>{_h.escape(x['r']['rule_id'])}</td><td style='padding:3px 14px 3px 0'>{_h.escape(x['r']['severity'])}</td>"
                     f"<td style='padding:3px 14px 3px 0'>{_h.escape(x['r']['description'] or x['r']['check_type'])}</td><td>{x['pass_pct']}% (threshold {x['r']['threshold_pct']}%)</td></tr>"
