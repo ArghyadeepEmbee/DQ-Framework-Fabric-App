@@ -451,9 +451,9 @@ const isoUtc = (v: unknown) => (v instanceof Date ? v.toISOString().replace('Z',
 
 const JOB_WATCH = ['pl_dq_master', 'pl_dq_orchestrator', 'nb_dq_run_selected'];
 let jobCache: { at: number; running: string } = { at: 0, running: '' };
-/** Name of a check job that is running now ('' when none). Cached 20 seconds. */
+/** Name of a check job that is running now ('' when none). Cached 5 seconds. */
 async function runningJob(ctx: Ctx): Promise<string> {
-  if (Date.now() - jobCache.at < 20000) return jobCache.running;
+  if (Date.now() - jobCache.at < 5000) return jobCache.running;
   let running = '';
   await Promise.all(JOB_WATCH.map(async (name) => {
     try {

@@ -648,7 +648,397 @@
           }
         ]
       },
-      "functionCode": "udf.func(\r\n  'logAudit',\r\n  async (area: string, action: string, target: string, details: string, outcome: string, datasetId: string, ctx: Ctx): Promise<{ ok: boolean; alert: string }> => {\r\n    if (!AUDIT_AREAS.includes(area) || area === 'Alerts' || area === 'Governance') throw new Error(`area must be one of ${AUDIT_AREAS.filter((a) => a !== 'Alerts' && a !== 'Governance').join(', ')}`);\r\n    if (!action.trim()) throw new Error('action is required');\r\n    const ok = await audit(ctx, area, action, target, details, outcome);\r\n    // rule changes and quarantine reviews/fixes/accepts alert the dataset's data owner and data engineers by e-mail\r\n    let alert = '';\r\n    if (ALERTED(area, action) && datasetId) {\r\n      const who = callerEmail(ctx);\r\n      alert = await sendAlert(ctx, await datasetContacts(ctx, datasetId), action, datasetId, `${action} · ${datasetId}`,\r\n        [['Dataset', datasetId], ['What', action], ['Item', target], ...(details ? [['Details', details] as [string, string]] : []), ['By', who], ['When (UTC)', new Date().toISOString().slice(0, 16).replace('T', ' ')]]);\r\n    }\r\n    return { ok, alert };\r\n  },\r\n  [],\r\n)",
+      "functionCode": "udf.func(\r\n  'logAudit',\r\n  async (area: string, action: string, target: string, details: string, outcome: string, datasetId: string, ctx: Ctx): Promise<{ ok: boolean; alert: string }> => {\r\n    if (!AUDIT_AREAS.includes(area) || area === 'Alerts' || area === 'Governance') throw new Error(`area must be one of ${AUDIT_AREAS.filter((a) => a !== 'Alerts' && a !== 'Governance').join(', ')}`);\r\n    if (!action.trim()) throw new Error('action is required');\r\n    return auditAndAlert(ctx, area, action, target, details, outcome, datasetId);\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "listConfig",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "listConfig"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ seeded: boolean; datasets: LiveDataset[]; rules: LiveRule[]; deleting: string[]; jobRunning: string }>",
+        "fabricFunctionParameters": [
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'listConfig',\r\n  async (ctx: Ctx): Promise<{ seeded: boolean; datasets: LiveDataset[]; rules: LiveRule[]; deleting: string[]; jobRunning: string }> => {\r\n    const [ds, rules, purges, job] = await Promise.all([\r\n      sql(ctx, 'SELECT * FROM dbo.cfg_dataset'),\r\n      sql(ctx, 'SELECT rule_id, dataset_id, column_name, dimension, check_type, params_json, threshold_pct, severity, is_active, description, version, updated_at, synced_at FROM dbo.cfg_rule'),\r\n      sql(ctx, 'SELECT DISTINCT dataset_id FROM dbo.cfg_dataset_purge WHERE purged_at IS NULL'),\r\n      runningJob(ctx),\r\n    ]);\r\n    const pend = (r: SqlRow) => !r.synced_at || (r.updated_at instanceof Date && r.synced_at instanceof Date && r.synced_at < r.updated_at);\r\n    return {\r\n      seeded: ds.length > 0,\r\n      datasets: ds.map((r) => ({\r\n        dataset_id: s(r.dataset_id), lakehouse: s(r.lakehouse) || 'lh_dq', schema_name: s(r.schema_name) || 'dbo', table_name: s(r.table_name), layer: s(r.layer),\r\n        domain: s(r.domain), primary_key: s(r.primary_key), owner_email: s(r.owner_email), sla_hours: Number(r.sla_hours ?? 0), load_date_column: s(r.load_date_column),\r\n        pii_columns: s(r.pii_columns), is_active: bool(r.is_active), workspace_id: s(r.workspace_id), lakehouse_id: s(r.lakehouse_id), onboarded_at: isoUtc(r.onboarded_at),\r\n        pending_sync: pend(r),\r\n      })),\r\n      rules: rules.map((r) => ({\r\n        rule_id: s(r.rule_id), dataset_id: s(r.dataset_id), column_name: s(r.column_name), dimension: s(r.dimension), check_type: s(r.check_type),\r\n        params_json: s(r.params_json) || '{}', threshold_pct: Number(r.threshold_pct ?? 0), severity: s(r.severity), is_active: bool(r.is_active),\r\n        description: s(r.description), version: Number(r.version ?? 0), pending_sync: pend(r),\r\n      })).sort((a, b) => a.rule_id.localeCompare(b.rule_id)),\r\n      deleting: purges.map((r) => s(r.dataset_id)),\r\n      jobRunning: job,\r\n    };\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "saveRule",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "saveRule"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ ok: boolean; ruleId: string; message: string }>",
+        "fabricFunctionParameters": [
+          {
+            "name": "ruleJson",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "action",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'saveRule',\r\n  async (ruleJson: string, action: string, ctx: Ctx): Promise<{ ok: boolean; ruleId: string; message: string }> => {\r\n    const r = JSON.parse(ruleJson) as Partial<LiveRule>;\r\n    const errs: string[] = [];\r\n    const datasetId = s(r.dataset_id).trim();\r\n    let ruleId = s(r.rule_id).trim();\r\n    if (!ruleId) errs.push('rule_id is required');\r\n    const ds = datasetId ? await sql(ctx, 'SELECT dataset_id FROM dbo.cfg_dataset WHERE dataset_id = @d', [['d', TYPES.NVarChar, datasetId]]) : [];\r\n    if (!ds.length) errs.push(`unknown dataset '${datasetId}'`);\r\n    const cat = await sql(ctx, 'SELECT check_type, dimension FROM dbo.cfg_check_catalogue');\r\n    const dimOf = new Map(cat.map((c) => [s(c.check_type), s(c.dimension)]));\r\n    if (cat.length && !dimOf.has(s(r.check_type))) errs.push(`unknown check type '${s(r.check_type)}'`);\r\n    if (!(s(r.severity) in RULE_WEIGHT)) errs.push(`severity '${s(r.severity)}' must be Critical, Warning or Info`);\r\n    const thr = Number(r.threshold_pct);\r\n    if (!Number.isFinite(thr) || thr < 0 || thr > 100) errs.push(`threshold ${s(r.threshold_pct)} must be between 0 and 100`);\r\n    let params = s(r.params_json).trim() || '{}';\r\n    try { const p = JSON.parse(params) as unknown; if (!p || typeof p !== 'object' || Array.isArray(p)) errs.push('parameters must be a JSON object'); else params = JSON.stringify(p); }\r\n    catch { errs.push('parameters are not valid JSON'); }\r\n    if (errs.length) {\r\n      await audit(ctx, 'Rules', `Rule not saved: ${action || 'edit'}`, ruleId || datasetId, errs.join('; '), 'Refused');\r\n      return { ok: false, ruleId, message: errs.join('; ') };\r\n    }\r\n    const isNew = ruleId.toUpperCase().startsWith('NEW-');\r\n    if (isNew) {\r\n      const all = (await sql(ctx, 'SELECT rule_id, dataset_id FROM dbo.cfg_rule')).map((x) => ({ id: s(x.rule_id), ds: s(x.dataset_id) }));\r\n      const own = all.filter((x) => x.ds === datasetId).map((x) => x.id).sort();\r\n      const prefix = own.length ? own[0].replace(/-\\d+$/, '') : 'R-USR';\r\n      const nums = all.map((x) => x.id).filter((x) => x.startsWith(`${prefix}-`) && /^\\d+$/.test(x.slice(prefix.length + 1))).map((x) => Number(x.slice(prefix.length + 1)));\r\n      ruleId = `${prefix}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`;\r\n    }\r\n    const by = callerEmail(ctx);\r\n    await sql(ctx, `MERGE dbo.cfg_rule AS t USING (SELECT @id AS rule_id) AS x ON t.rule_id = x.rule_id\r\n      WHEN MATCHED THEN UPDATE SET dataset_id = @ds, column_name = @col, dimension = @dim, check_type = @ct, params_json = @p, threshold_pct = @thr,\r\n        severity = @sev, weight = @w, is_active = @act, description = @desc, version = t.version + 1, modified_by = @by, updated_at = SYSUTCDATETIME()\r\n      WHEN NOT MATCHED THEN INSERT (rule_id, dataset_id, column_name, dimension, check_type, params_json, threshold_pct, severity, weight, is_active, description, version, modified_by)\r\n        VALUES (@id, @ds, @col, @dim, @ct, @p, @thr, @sev, @w, @act, @desc, 1, @by);`, [\r\n      ['id', TYPES.NVarChar, ruleId], ['ds', TYPES.NVarChar, datasetId], ['col', TYPES.NVarChar, s(r.column_name) || null],\r\n      ['dim', TYPES.NVarChar, s(r.dimension) || dimOf.get(s(r.check_type)) || null], ['ct', TYPES.NVarChar, s(r.check_type)], ['p', TYPES.NVarChar, params],\r\n      ['thr', TYPES.Float, thr], ['sev', TYPES.NVarChar, s(r.severity)], ['w', TYPES.Int, RULE_WEIGHT[s(r.severity)]], ['act', TYPES.Bit, bool(r.is_active)],\r\n      ['desc', TYPES.NVarChar, s(r.description) || null], ['by', TYPES.NVarChar, by]]);\r\n    const verb = action || (isNew ? 'Rule created' : 'Rule edited');\r\n    await auditAndAlert(ctx, 'Rules', verb, isNew ? `${ruleId} (new, ${datasetId})` : ruleId,\r\n      `${datasetId} · ${s(r.check_type)}${r.column_name ? ` on ${s(r.column_name)}` : ''} · ${s(r.severity)} · threshold ${thr}% · ${bool(r.is_active) ? 'active' : 'inactive'}`, 'Saved', datasetId);\r\n    return { ok: true, ruleId, message: `${ruleId} saved.` };\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "saveDataset",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "saveDataset"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ ok: boolean; message: string; note: string }>",
+        "fabricFunctionParameters": [
+          {
+            "name": "datasetJson",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "action",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'saveDataset',\r\n  async (datasetJson: string, action: string, ctx: Ctx): Promise<{ ok: boolean; message: string; note: string }> => {\r\n    const d = JSON.parse(datasetJson) as Partial<LiveDataset>;\r\n    const id = s(d.dataset_id).trim(); const table = s(d.table_name).trim(); const schema = s(d.schema_name).trim() || 'dbo';\r\n    const lakehouse = s(d.lakehouse).trim() || 'lh_dq'; const layer = s(d.layer);\r\n    const errs: string[] = [];\r\n    if (!id) errs.push('dataset_id is required');\r\n    if (!table) errs.push('table_name is required');\r\n    if (!LAYERS.includes(layer)) errs.push(`stage '${layer}' must be Bronze, Silver, Gold or Reference`);\r\n    const sla = d.sla_hours == null ? null : Number(d.sla_hours);\r\n    if (sla != null && !(sla > 0)) errs.push('SLA hours must be greater than 0');\r\n    const old = id ? (await sql(ctx, 'SELECT * FROM dbo.cfg_dataset WHERE dataset_id = @d', [['d', TYPES.NVarChar, id]]))[0] : undefined;\r\n    const wsId = s(d.workspace_id).trim() || s(old?.workspace_id) || (lakehouse.toLowerCase() === 'lh_dq' ? WORKSPACE_ID : '');\r\n    const lhId = s(d.lakehouse_id).trim() || s(old?.lakehouse_id);\r\n    if (bool(d.is_active) && !splitCols(s(d.primary_key)).length) errs.push('an active dataset needs a primary key column');\r\n    // columns are checked on the lakehouse SQL endpoint when it accepts the app's sign-in; otherwise the next check run\r\n    // checks them (the app only offers columns from the table's profile, so this is a safety net)\r\n    const note = '';\r\n    if (table && wsId && !errs.length) {\r\n      try {\r\n        const ep = await lakehouseEndpoint(ctx, wsId, lhId, lakehouse);\r\n        const cols = await tableColumns(ctx, ep, schema, table);\r\n        if (cols) {\r\n          const names = new Set(cols.map((c) => c.name));\r\n          for (const [label, v] of [['primary key', d.primary_key], ['PII', d.pii_columns], ['load date', d.load_date_column]] as const) {\r\n            const missing = splitCols(s(v)).filter((c) => !names.has(c));\r\n            if (missing.length) errs.push(`${label} column(s) not in the table: ${missing.join(', ')}`);\r\n          }\r\n        }\r\n      } catch (e) { console.warn(`saveDataset ${id}: columns not checked (${(e as Error).message})`); }\r\n    }\r\n    const verb = action || (old ? 'Dataset edited' : 'Dataset onboarded');\r\n    if (errs.length) {\r\n      await audit(ctx, 'Datasets', `Dataset not saved: ${verb}`, id || table, errs.join('; '), 'Refused');\r\n      return { ok: false, message: errs.join('; '), note: '' };\r\n    }\r\n    let wsName = s(old?.workspace_name);\r\n    if (wsId && (!wsName || s(old?.workspace_id) !== wsId)) {\r\n      const w = await fabric(ctx, `/workspaces/${wsId}`);\r\n      if (w.ok) wsName = s(((await w.json()) as { displayName?: string }).displayName);\r\n    }\r\n    const p = (v: unknown) => (s(v).trim() || null);\r\n    await sql(ctx, `MERGE dbo.cfg_dataset AS t USING (SELECT @id AS dataset_id) AS x ON t.dataset_id = x.dataset_id\r\n      WHEN MATCHED THEN UPDATE SET lakehouse = @lh, schema_name = @sc, table_name = @tb, layer = @ly, domain = @dm, primary_key = @pk, owner_email = @ow,\r\n        sla_hours = @sla, load_date_column = @ld, pii_columns = @pii, is_active = @act, workspace_id = @ws, lakehouse_id = @lhid, workspace_name = @wsn,\r\n        updated_by = @by, updated_at = SYSUTCDATETIME()\r\n      WHEN NOT MATCHED THEN INSERT (dataset_id, lakehouse, schema_name, table_name, layer, domain, primary_key, owner_email, sla_hours, load_date_column,\r\n        pii_columns, is_active, workspace_id, lakehouse_id, workspace_name, onboarded_at, updated_by)\r\n        VALUES (@id, @lh, @sc, @tb, @ly, @dm, @pk, @ow, @sla, @ld, @pii, @act, @ws, @lhid, @wsn, SYSUTCDATETIME(), @by);`, [\r\n      ['id', TYPES.NVarChar, id], ['lh', TYPES.NVarChar, lakehouse], ['sc', TYPES.NVarChar, schema], ['tb', TYPES.NVarChar, table], ['ly', TYPES.NVarChar, layer || null],\r\n      ['dm', TYPES.NVarChar, p(d.domain)], ['pk', TYPES.NVarChar, p(d.primary_key)], ['ow', TYPES.NVarChar, p(d.owner_email)], ['sla', TYPES.Int, sla ?? 24],\r\n      ['ld', TYPES.NVarChar, p(d.load_date_column)], ['pii', TYPES.NVarChar, p(d.pii_columns)], ['act', TYPES.Bit, bool(d.is_active)],\r\n      ['ws', TYPES.NVarChar, wsId || null], ['lhid', TYPES.NVarChar, lhId || null], ['wsn', TYPES.NVarChar, wsName || null], ['by', TYPES.NVarChar, callerEmail(ctx)]]);\r\n    await audit(ctx, 'Datasets', verb, id, `${lakehouse}.${schema}.${table} · ${layer || 'no stage'} · ${bool(d.is_active) ? 'active' : 'inactive'}`, 'Saved');\r\n    return { ok: true, message: `${id} saved.`, note };\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "deleteDataset",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "deleteDataset"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ ok: boolean; message: string }>",
+        "fabricFunctionParameters": [
+          {
+            "name": "datasetId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'deleteDataset',\r\n  async (datasetId: string, ctx: Ctx): Promise<{ ok: boolean; message: string }> => {\r\n    const id = s(datasetId).trim();\r\n    const row = (await sql(ctx, 'SELECT dataset_id FROM dbo.cfg_dataset WHERE dataset_id = @d', [['d', TYPES.NVarChar, id]]))[0];\r\n    if (!row) return { ok: false, message: `${id} is not registered.` };\r\n    await sql(ctx, `SET XACT_ABORT ON; BEGIN TRAN;\r\n      DELETE FROM dbo.cfg_rule WHERE dataset_id = @d;\r\n      DELETE FROM dbo.cfg_dataset WHERE dataset_id = @d;\r\n      DELETE FROM dbo.cfg_profile WHERE dataset_id = @d;\r\n      DELETE FROM dbo.quarantine_assignment WHERE dataset_id = @d;\r\n      DELETE FROM dbo.quarantine_suggestion WHERE dataset_id = @d;\r\n      INSERT INTO dbo.cfg_dataset_purge (dataset_id, requested_by) VALUES (@d, @by);\r\n      COMMIT;`, [['d', TYPES.NVarChar, id], ['by', TYPES.NVarChar, callerEmail(ctx)]]);\r\n    await audit(ctx, 'Datasets', 'Dataset deleted', id, 'with its rules and history (runs, results, quarantine, profile)', 'Saved');\r\n    return { ok: true, message: `${id} deleted. Its history is removed from the DQ tables at the next check run.` };\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "profileTable",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "profileTable"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ ok: boolean; message: string; columns: ProfileCol[] }>",
+        "fabricFunctionParameters": [
+          {
+            "name": "workspaceId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "lakehouseId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "lakehouseName",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "schemaName",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "tableName",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "datasetId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'profileTable',\r\n  async (workspaceId: string, lakehouseId: string, lakehouseName: string, schemaName: string, tableName: string, datasetId: string, ctx: Ctx)\r\n    : Promise<{ ok: boolean; message: string; columns: ProfileCol[] }> => {\r\n    try { return await profileOnEndpoint(ctx, workspaceId, lakehouseId, lakehouseName, schemaName, tableName, datasetId); }\r\n    catch (e) { return { ok: false, message: (e as Error).message, columns: [] }; }\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "latestProfile",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "latestProfile"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<ProfileCol[]>",
+        "fabricFunctionParameters": [
+          {
+            "name": "datasetId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'latestProfile',\r\n  async (datasetId: string, ctx: Ctx): Promise<ProfileCol[]> => {\r\n    const rows = await sql(ctx, `SELECT column_name, data_type, row_count, null_pct, distinct_count, min_value, max_value, top_values, profiled_at, profile_id\r\n      FROM dbo.cfg_profile WHERE dataset_id = @d AND profiled_at = (SELECT MAX(profiled_at) FROM dbo.cfg_profile WHERE dataset_id = @d) ORDER BY profile_id`,\r\n    [['d', TYPES.NVarChar, s(datasetId)]]);\r\n    return rows.map((r) => ({ column_name: s(r.column_name), data_type: s(r.data_type), row_count: Number(r.row_count ?? 0), null_pct: Number(r.null_pct ?? 0),\r\n      distinct_count: Number(r.distinct_count ?? 0), min_value: s(r.min_value), max_value: s(r.max_value), top_values: s(r.top_values) || '[]', profiled_at: isoUtc(r.profiled_at) }));\r\n  },\r\n  [],\r\n)",
       "capabilities": []
     },
     {

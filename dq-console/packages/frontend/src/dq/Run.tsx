@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { SCHEDULED_PIPELINE, getSchedules, runChecks, setScheduleEnabled, utcMs } from './api';
+import { SCHEDULED_PIPELINE, getSchedules, loadLiveConfig, setScheduleEnabled, utcMs } from './api';
+import { startRun, useRunState } from './runState';
 import { useDq } from './store';
 import { ErrorCard, Loading, StatusBadge, ago, fmt, scoreColor } from './ui';
-
-const nowMs = () => Date.now();
-const secondsSince = (t0: number) => Math.round((nowMs() - t0) / 1000);
 
 /**
  * Two ways to run the checks, both in ONE job (nb_dq_run_selected: one Spark session, then the score tables are rebuilt):
@@ -15,44 +13,36 @@ export function RunView() {
   const active = d.datasets.filter((x) => x.is_active);
   const [sel, setSel] = useState<string[]>([]);
   const [loadDate, setLoadDate] = useState('');
-  const [log, setLog] = useState<string[]>([]);
-  const [progress, setProgress] = useState(0);
-  const [busy, setBusy] = useState(false);
+  // the run and its output live outside this page (runState), so leaving the tab and coming back shows the same run
+  const { busy: ownRun, log, progress } = useRunState();
   const logRef = useRef<HTMLDivElement>(null);
   const picked = active.filter((x) => sel.includes(x.dataset_id));
-
-  const stamp = (m: string) => `${new Date().toLocaleTimeString('en-GB')}  ${m}`;
-  const add = (m: string) => setLog((l) => [...l, stamp(m)]);
-  /** replaces the last line: the running stage keeps ONE line whose time and elapsed clock move on every status check */
-  const update = (m: string) => setLog((l) => (l.length ? [...l.slice(0, -1), stamp(m)] : [stamp(m)]));
   useEffect(() => { if (logRef.current) logRef.current.scrollTop = 1e9; }, [log]);
 
-  const run = async (ids: string[], title: string) => {
-    if (busy || !ids.length) return;
-    setBusy(true); setLog([]); setProgress(3);
-    const t0 = nowMs();
-    try {
-      add(`${title}: ${ids.length} dataset${ids.length === 1 ? '' : 's'} (${ids.join(', ')})${loadDate ? `, load date ${loadDate}` : ''}, in one run…`);
-      add('Applies saved changes to the DQ tables, checks the datasets, then refreshes the scores.');
-      let last = '';
-      const j = await runChecks(ids, loadDate, (s) => {
-        const st = s.split(' · ')[0];
-        if (st !== last) { last = st; add(`nb_dq_run_selected: ${s}`); } else update(`nb_dq_run_selected: ${s}`);
-        // a typical run takes 1-3 minutes: the bar moves with the time, never past 95% before the job ends
-        setProgress(Math.min(95, 3 + secondsSince(t0) * 0.8));
-      });
-      const took = secondsSince(t0);
-      add(j.status === 'Completed' ? `Done in ${Math.floor(took / 60)}:${String(took % 60).padStart(2, '0')}: ${ids.length} dataset${ids.length === 1 ? '' : 's'} checked and the scores refreshed.` : `nb_dq_run_selected ${j.status}${j.failureMessage ? ` — ${j.failureMessage}` : ''}`);
-      setProgress(100);
-      add('Loading the new results…');
-      await new Promise((r) => setTimeout(r, 6000)); // let the DQ Model pick up the new results
-      await d.reload();
-      update('The new results are shown (Last run, Status, Overview and Results).');
-    } catch (e) { add(`Error: ${(e as Error).message}`); }
-    setBusy(false);
-  };
-  const runAll = () => void run(active.map((x) => x.dataset_id), 'Full daily process');
-  const runPicked = () => void run(picked.map((x) => x.dataset_id), 'Selected datasets');
+  // a check run started elsewhere (the schedule, another user, the Datasets page): buttons wait until it ends
+  // asked when the page opens and every 15 s while it is open (null = not asked yet: use what the last reload saw)
+  const [liveJob, setLiveJob] = useState<string | null>(null);
+  const outside = liveJob ?? d.sync.jobRunning;
+  const watching = !ownRun && !!outside;
+  const { reload } = d;
+  useEffect(() => {
+    if (ownRun) return;
+    let live = true;
+    let seen = '';
+    const check = () => loadLiveConfig().then((c) => {
+      if (!live) return;
+      // the job that was running has finished: show its results once the DQ Model has picked them up
+      if (seen && !c.jobRunning) window.setTimeout(() => { void reload(); }, 8000);
+      seen = c.jobRunning; setLiveJob(c.jobRunning);
+    }).catch(() => { /* try again on the next tick */ });
+    void check();
+    const t = window.setInterval(() => { void check(); }, 15000);
+    return () => { live = false; window.clearInterval(t); };
+  }, [ownRun, reload]);
+  const busy = ownRun || watching;
+
+  const runAll = () => void startRun(active.map((x) => x.dataset_id), 'Full daily process', loadDate, d.reload);
+  const runPicked = () => void startRun(picked.map((x) => x.dataset_id), 'Selected datasets', loadDate, d.reload);
 
   if (d.loading && !d.datasets.length) return <Loading what="datasets" />;
   if (d.error) return <ErrorCard error={d.error} onRetry={() => void d.reload()} />;
@@ -96,8 +86,10 @@ export function RunView() {
               </tr>); })}
             {!active.length && <tr><td colSpan={6} className="empty">No active datasets. Onboard one on the Datasets page.</td></tr>}
           </tbody></table>
+        {watching && <div className="banner" role="status" style={{ marginTop: 12 }}>
+          A check run is already in progress ({outside}). The buttons are available again when it finishes; its results then show here automatically.</div>}
         <div className="progress"><i style={{ width: `${progress}%` }} /></div>
-        <div className="log" ref={logRef}>{log.length ? log.map((l, i) => <div key={i}>{l}</div>) : <span className="dim">Job output appears here.</span>}</div>
+        <div className="log" ref={logRef}>{log.length ? log.map((l, i) => <div key={i}>{l}</div>) : <span className="dim">{watching ? `${outside} is running…` : 'Job output appears here.'}</span>}</div>
       </div>
       <div>
         <ScheduleCard />
