@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  HOME_WORKSPACE_ID, byNewest, listWorkspaces, loadDatasets, loadDimensions, loadLiveConfig, loadPendingDatasetEdits, loadPendingStatuses, loadQuarantineCounts,
+  HOME_WORKSPACE_ID, byNewest, utcMs, listWorkspaces, loadDatasets, loadDimensions, loadLiveConfig, loadPendingDatasetEdits, loadPendingStatuses, loadQuarantineCounts,
   loadResults, loadRules, loadRuns, loadScores,
   type Dataset, type DimRow, type PendingDatasetEdit, type ResultRow, type Rule, type RunRow, type ScoreRow,
 } from './api';
@@ -33,6 +33,8 @@ type Store = Data & {
   hideNow: (ids: string[], on?: boolean) => void;
   evalDs: (datasetId: string) => DsEval;
   history: (datasetId: string) => number[];
+  /** exact end time of the latest check run of a dataset (or of any dataset); null when never run */
+  lastRunAt: (datasetId?: string) => Date | null;
   workspaceName: (workspaceId: string) => string;
   toast: (m: string, ms?: number) => void;
   openDrawer: (node: ReactNode) => void; closeDrawer: () => void;
@@ -133,6 +135,13 @@ export function useDqData(): Omit<Store, 'toast' | 'openDrawer' | 'closeDrawer' 
   const history = useCallback((datasetId: string) =>
     data.scores.filter((s) => s.dataset_id === datasetId).slice(0, 14).reverse().map((s) => s.dq_score), [data.scores]);
 
+  // runs are sorted newest first; end_ts is UTC text, so the age is exact (not the start of the run's day)
+  const lastRunAt = useCallback((datasetId?: string) => {
+    const r = data.runs.find((x) => !datasetId || x.dataset_id === datasetId);
+    const t = r ? utcMs(r.end_ts) : NaN;
+    return Number.isNaN(t) ? null : new Date(t);
+  }, [data.runs]);
+
   const workspaceName = useCallback((id: string) => {
     const wid = id || HOME_WORKSPACE_ID;
     return data.workspaces.find((w) => w.id === wid)?.name ?? (wid === HOME_WORKSPACE_ID ? 'DQ-Dev' : wid.slice(0, 8));
@@ -149,7 +158,7 @@ export function useDqData(): Omit<Store, 'toast' | 'openDrawer' | 'closeDrawer' 
   const hideNow = useCallback((ids: string[], on = true) => setHidden((h) => (on ? [...new Set([...h, ...ids])] : h.filter((x) => !ids.includes(x)))), []);
   const datasets = useMemo(() => data.datasets.filter((x) => !deleting.includes(x.dataset_id)), [data.datasets, deleting]);
 
-  return { ...data, datasets, deleting, hideNow, loading, error, reload, evalDs, history, workspaceName };
+  return { ...data, datasets, deleting, hideNow, loading, error, reload, evalDs, history, lastRunAt, workspaceName };
 }
 
 export const weightOf = (sev: string) => W[sev] ?? 1;

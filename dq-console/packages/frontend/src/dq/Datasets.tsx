@@ -139,7 +139,7 @@ export function DatasetsView({ onOpenResults }: { onOpenResults: (id: string) =>
                 <td>{stageLabel(x.layer)}</td><td className="mono">{x.primary_key || <span className="muted">—</span>}</td>
                 <td>{d.rules.filter((r) => r.dataset_id === x.dataset_id && r.is_active).length}</td><td className="nowrap">{x.sla_hours} h</td>
                 <td><b style={{ color: scoreColor(e.score) }}>{fmt(e.score, 2)}</b></td><td className="nowrap"><StatusBadge s={e.status} /></td>
-                <td className="muted nowrap">{ago(e.latest?.run_date)}</td>
+                <td className="muted nowrap" title={d.lastRunAt(x.dataset_id)?.toLocaleString('en-GB') ?? ''}>{ago(d.lastRunAt(x.dataset_id) ?? e.latest?.run_date)}</td>
                 <td className="muted nowrap" title={x.onboarded_at ? `${x.onboarded_at} UTC` : 'not recorded'}>
                   {onboardedText(x.onboarded_at).split(', ')[0]}<div className="cell2">{onboardedText(x.onboarded_at).split(', ')[1] ?? ''}</div></td>
                 <td className="nowrap">{q ? <span className="muted" style={{ fontSize: 12 }}>waiting for the sync…</span> : <>

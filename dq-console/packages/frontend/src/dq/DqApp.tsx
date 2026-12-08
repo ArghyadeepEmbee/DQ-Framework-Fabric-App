@@ -58,7 +58,7 @@ export function DqApp() {
   }, [go]);
   void runItem;
 
-  const last = data.scores.length ? data.scores[0].run_date : '';
+  const last = data.lastRunAt();   // exact end time of the newest check run
   const ribbon: Record<string, ReactNode> = {
     overview: <>
       <button className="btn pri" onClick={() => act('runall')}>{ICONS.play} Run all checks</button>

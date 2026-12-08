@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { SCHEDULED_PIPELINE, getSchedules, runChecks, setScheduleEnabled } from './api';
+import { SCHEDULED_PIPELINE, getSchedules, runChecks, setScheduleEnabled, utcMs } from './api';
 import { useDq } from './store';
 import { ErrorCard, Loading, StatusBadge, ago, fmt, scoreColor } from './ui';
+
+const nowMs = () => Date.now();
+const secondsSince = (t0: number) => Math.round((nowMs() - t0) / 1000);
 
 /**
  * Two ways to run the checks, both in ONE job (nb_dq_run_selected: one Spark session, then the score tables are rebuilt):
@@ -18,23 +21,33 @@ export function RunView() {
   const logRef = useRef<HTMLDivElement>(null);
   const picked = active.filter((x) => sel.includes(x.dataset_id));
 
-  const add = (m: string) => setLog((l) => [...l, `${new Date().toLocaleTimeString('en-GB')}  ${m}`]);
+  const stamp = (m: string) => `${new Date().toLocaleTimeString('en-GB')}  ${m}`;
+  const add = (m: string) => setLog((l) => [...l, stamp(m)]);
+  /** replaces the last line: the running stage keeps ONE line whose time and elapsed clock move on every status check */
+  const update = (m: string) => setLog((l) => (l.length ? [...l.slice(0, -1), stamp(m)] : [stamp(m)]));
   useEffect(() => { if (logRef.current) logRef.current.scrollTop = 1e9; }, [log]);
 
   const run = async (ids: string[], title: string) => {
     if (busy || !ids.length) return;
-    setBusy(true); setLog([]); setProgress(5);
+    setBusy(true); setLog([]); setProgress(3);
+    const t0 = nowMs();
     try {
       add(`${title}: ${ids.length} dataset${ids.length === 1 ? '' : 's'} (${ids.join(', ')})${loadDate ? `, load date ${loadDate}` : ''}, in one run…`);
+      add('Applies saved changes to the DQ tables, checks the datasets, then refreshes the scores.');
       let last = '';
       const j = await runChecks(ids, loadDate, (s) => {
         const st = s.split(' · ')[0];
-        if (st !== last) { last = st; add(`nb_dq_run_selected: ${s}`); setProgress((p) => Math.min(90, p + 15)); }
+        if (st !== last) { last = st; add(`nb_dq_run_selected: ${s}`); } else update(`nb_dq_run_selected: ${s}`);
+        // a typical run takes 1-3 minutes: the bar moves with the time, never past 95% before the job ends
+        setProgress(Math.min(95, 3 + secondsSince(t0) * 0.8));
       });
-      add(j.status === 'Completed' ? `Done: ${ids.length} dataset${ids.length === 1 ? '' : 's'} checked and the scores refreshed.` : `nb_dq_run_selected ${j.status}${j.failureMessage ? ` — ${j.failureMessage}` : ''}`);
+      const took = secondsSince(t0);
+      add(j.status === 'Completed' ? `Done in ${Math.floor(took / 60)}:${String(took % 60).padStart(2, '0')}: ${ids.length} dataset${ids.length === 1 ? '' : 's'} checked and the scores refreshed.` : `nb_dq_run_selected ${j.status}${j.failureMessage ? ` — ${j.failureMessage}` : ''}`);
       setProgress(100);
+      add('Loading the new results…');
       await new Promise((r) => setTimeout(r, 6000)); // let the DQ Model pick up the new results
       await d.reload();
+      update('The new results are shown (Last run, Status, Overview and Results).');
     } catch (e) { add(`Error: ${(e as Error).message}`); }
     setBusy(false);
   };
@@ -44,7 +57,9 @@ export function RunView() {
   if (d.loading && !d.datasets.length) return <Loading what="datasets" />;
   if (d.error) return <ErrorCard error={d.error} onRetry={() => void d.reload()} />;
 
-  const history = d.scores.slice(0, 8);
+  // every check run with its exact end time (dq_run, newest first)
+  const history = d.runs.slice(0, 8);
+  const runWhen = (t: string) => { const ms = utcMs(t); return Number.isNaN(ms) ? t : new Date(ms).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); };
   const allOn = active.length > 0 && active.every((x) => sel.includes(x.dataset_id));
 
   return (
@@ -77,7 +92,7 @@ export function RunView() {
                 <td><input type="checkbox" checked={sel.includes(x.dataset_id)} aria-label={`Select ${x.dataset_id}`}
                   onChange={(c) => setSel((s) => (c.target.checked ? [...s, x.dataset_id] : s.filter((v) => v !== x.dataset_id)))} /></td>
                 <td><b>{x.dataset_id}</b></td><td>{x.layer || 'None'}</td><td>{d.rules.filter((r) => r.dataset_id === x.dataset_id && r.is_active).length}</td>
-                <td className="muted">{ago(e.latest?.run_date)}</td><td><StatusBadge s={e.status} /></td>
+                <td className="muted" title={d.lastRunAt(x.dataset_id)?.toLocaleString('en-GB') ?? ''}>{ago(d.lastRunAt(x.dataset_id) ?? e.latest?.run_date)}</td><td><StatusBadge s={e.status} /></td>
               </tr>); })}
             {!active.length && <tr><td colSpan={6} className="empty">No active datasets. Onboard one on the Datasets page.</td></tr>}
           </tbody></table>
@@ -88,7 +103,7 @@ export function RunView() {
         <ScheduleCard />
         <div className="card" style={{ marginTop: 16 }}><h3>Run history</h3>
           <table><thead><tr><th>When</th><th>Dataset</th><th>Score</th><th>Status</th></tr></thead>
-            <tbody>{history.map((s) => <tr key={s.run_id}><td className="muted">{s.run_date}</td><td>{s.dataset_id}</td><td><b style={{ color: scoreColor(s.dq_score) }}>{fmt(s.dq_score, 2)}</b></td><td><StatusBadge s={s.status} /></td></tr>)}
+            <tbody>{history.map((s) => <tr key={s.run_id}><td className="muted nowrap">{runWhen(s.end_ts)}<div style={{ fontSize: 12 }}>{ago(new Date(utcMs(s.end_ts)))}</div></td><td>{s.dataset_id}</td><td><b style={{ color: scoreColor(s.dq_score) }}>{fmt(s.dq_score, 2)}</b></td><td><StatusBadge s={s.status} /></td></tr>)}
               {!history.length && <tr><td colSpan={4} className="empty">No runs yet.</td></tr>}</tbody></table>
         </div>
       </div>

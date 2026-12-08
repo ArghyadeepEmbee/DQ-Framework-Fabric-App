@@ -228,7 +228,7 @@ export function Overview({ onOpenResults, onOpenRule }: { onOpenResults: (id: st
           <div className="facts">
             <span>{ruleOk ? 'Rule' : 'Rules'}</span><b>{ruleOk ? `${ruleOk} · ${v.ev[0] ? (v.ev[0].passed ? 'passed' : 'failed') : 'no result'}` : `${v.ev.length || d.rules.filter((r) => r.dataset_id === v.ds.dataset_id && r.is_active).length} · ${v.crit.length + v.warn.length + v.info.length} failing`}</b>
             <span>Failed</span><b><span style={{ color: v.crit.length ? 'var(--bad)' : 'inherit' }}>{v.crit.length} critical</span> · {v.warn.length} warning · {v.info.length} info</b>
-            <span>Run</span><b>{v.run ? `${when(v.run.end_ts)} (${ago(v.run.run_date)})` : 'not run yet'}</b>
+            <span>Run</span><b>{v.run ? `${when(v.run.end_ts)} (${ago(v.run.end_ts ? new Date(ms(v.run.end_ts)) : v.run.run_date)})` : 'not run yet'}</b>
           </div>
         </div>
         <div className="sub" style={{ margin: '10px 0 2px' }}>{metric} · last {LAST_N} runs{pts.length < LAST_N && pts.length ? ` (${pts.length} so far)` : ''}</div>
