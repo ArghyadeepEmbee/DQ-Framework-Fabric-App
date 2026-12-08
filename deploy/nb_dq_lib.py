@@ -414,8 +414,372 @@ def exit_notebook(msg):
     except ImportError:
         print("EXIT VALUE:", msg)
 
+# ---------------------------------------------------------------- config sync: the app's changes -> the DQ tables
+# The app's functions write datasets, rules and profiles straight into the live tables of the config database (dbo.cfg_*),
+# so they show in the app at once. sync_config() brings the DQ tables in lh_dq up to date with them. It runs at the start of
+# every check job (pl_dq_master "Sync config", nb_dq_run_selected) and at its end (build_reporting), so a change made while a
+# job runs is applied when that job finishes. Older app versions write edit rows (dbo.dataset_edit / rule_edit /
+# remediation_edit, applied = 0): those are validated and applied here too, as before.
+SYNC_DELETE_MARK = "__dq_action__:delete"
+SYNC_HISTORY_TABLES = ("dq_run", "dq_result", "dq_quarantine", "dq_profile", "dq_score_daily", "dq_dimension_daily", "dq_rule_coverage")
+SYNC_LAYERS = (None, "", "Bronze", "Silver", "Gold", "Reference")
+SYNC_STATUSES = ("New", "In review", "Fixed", "Accepted")
+CFG_DS_COLS = ["dataset_id", "lakehouse", "schema_name", "table_name", "layer", "domain", "primary_key", "owner_email", "sla_hours",
+               "load_date_column", "pii_columns", "is_active", "workspace_id", "lakehouse_id", "workspace_name", "onboarded_at"]
+CFG_RULE_COLS = ["rule_id", "dataset_id", "column_name", "dimension", "check_type", "params_json", "threshold_pct", "severity", "weight",
+                 "is_active", "description", "version", "modified_by"]
+
+def _sql_list(vals): return ",".join("'" + str(v).replace("'", "''") + "'" for v in vals)
+
+def _plain(v):
+    """pyodbc / Spark values as plain Python (Decimal -> float, datetime -> 'YYYY-MM-DD HH:MM:SS')."""
+    if hasattr(v, "is_finite"): return float(v)
+    if isinstance(v, dt.datetime): return v.strftime("%Y-%m-%d %H:%M:%S")
+    return v
+
+def _delta_upsert(table, key, rows):
+    """Merge full-row dicts into a Delta table, casting every value to the target column type."""
+    from delta.tables import DeltaTable
+    target = spark.table(table)
+    names = [f.name for f in target.schema]
+    data = [tuple(None if r.get(c) is None else str(r.get(c)) for c in names) for r in rows]
+    src = spark.createDataFrame(data, schema=", ".join(f"`{c}` string" for c in names))
+    src = src.select(*[F.col(f"`{f.name}`").cast(f.dataType).alias(f.name) for f in target.schema])
+    (DeltaTable.forName(spark, table).alias("t").merge(src.alias("s"), f"t.{key} = s.{key}")
+        .whenMatchedUpdate(set={c: f"s.`{c}`" for c in names if c != key}).whenNotMatchedInsertAll().execute())
+
+def delete_datasets(ids, keep):
+    """Permanent delete of datasets: the registration, the rules and the whole history (runs, results, quarantine, profile,
+    reporting rows), plus the sweep of rows of ANY dataset that is not registered (an interrupted earlier delete).
+    ONE DELETE statement per table, all tables at the same time (each is its own Delta table, so they do not conflict).
+    Profiles of unregistered datasets younger than a day are kept (an onboarding that is still going on).
+    The monitored tables themselves are never touched. Returns {table: rows removed}."""
+    from concurrent.futures import ThreadPoolExecutor
+    gone = f"dataset_id IN ({_sql_list(ids)})"
+    stray = f"dataset_id NOT IN ({_sql_list(keep)})" if keep else "true"
+    conds = {"dq_dataset": gone}
+    for t in ("dq_rule",) + SYNC_HISTORY_TABLES:
+        conds[t] = f"({gone}) OR ({stray} AND profiled_at < current_timestamp() - INTERVAL 1 DAY)" if t == "dq_profile" else f"({gone}) OR ({stray})"
+    def one(item):
+        table, cond = item
+        try:
+            r = spark.sql(f"DELETE FROM {table} WHERE {cond}").collect()
+            return table, int(r[0][0]) if r and r[0][0] is not None else 0
+        except Exception as ex:
+            print(f"{table}: not deleted ({str(ex)[:160]})")
+            return table, 0
+    with ThreadPoolExecutor(max_workers=len(conds)) as pool:
+        return dict(pool.map(one, conds.items()))
+
+def _cfg_put(conn, table, key, cols, rows, synced=True, extra=None):
+    """Upsert rows (dicts) into a live config table; synced=True marks them as already in the DQ tables."""
+    if not rows: return
+    extra = extra or {}
+    allc = cols + list(extra)
+    set_ = ", ".join(f"t.{c} = s.{c}" for c in allc if c != key) + ", t.updated_at = s.updated_at" + (", t.synced_at = s.updated_at" if synced else "")
+    ins_c = ", ".join(allc + ["updated_at"] + (["synced_at"] if synced else []))
+    ins_v = ", ".join([f"s.{c}" for c in allc] + ["s.updated_at"] + (["s.updated_at"] if synced else []))
+    src_cols = ", ".join(f"? AS {c}" for c in allc) + ", SYSUTCDATETIME() AS updated_at"
+    sql = (f"MERGE dbo.{table} AS t USING (SELECT {src_cols}) AS s ON t.{key} = s.{key} "
+           f"WHEN MATCHED THEN UPDATE SET {set_} WHEN NOT MATCHED THEN INSERT ({ins_c}) VALUES ({ins_v});")
+    cur = conn.cursor()
+    for r in rows:
+        vals = [r.get(c) for c in cols] + [extra[c](r) for c in extra]
+        cur.execute(sql, *[_plain(v) if not isinstance(v, bool) else int(v) for v in vals])
+
+def _cfg_table_ready(conn, name):
+    return bool(conn.cursor().execute(f"select object_id('dbo.{name}')").fetchone()[0])
+
+def sync_config(verbose=True):
+    """Brings the DQ tables up to date with the app's changes. Never raises for one bad edit (it is logged as Refused).
+    Returns a summary dict."""
+    conn = cfg_sql()
+    try:
+        out = _sync_config(conn, verbose)
+        conn.commit()
+        return out
+    finally:
+        conn.close()
+
+def _sync_config(conn, verbose):
+    from delta.tables import DeltaTable
+    NOW = dt.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    say = print if verbose else (lambda *a, **k: None)
+    live = _cfg_table_ready(conn, "cfg_dataset") and _cfg_table_ready(conn, "cfg_rule")
+    snapshot = conn.cursor().execute("select sysutcdatetime()").fetchone()[0]
+
+    def read_sql(q, *args):
+        cur = conn.cursor(); cur.execute(q, *args); cols = [c[0] for c in cur.description]
+        return [{k: _plain(v) for k, v in zip(cols, row)} for row in cur.fetchall()]
+
+    for _c, _t in (("workspace_id", "string"), ("lakehouse_id", "string"), ("workspace_name", "string"), ("onboarded_at", "timestamp")):
+        if _c not in spark.table("dq_dataset").columns: spark.sql(f"ALTER TABLE dq_dataset ADD COLUMNS ({_c} {_t})")
+    spark.sql("""create table if not exists dq_config_log (log_ts timestamp, source string, edit_id int, item_key string,
+                 outcome string, message string) using delta""")
+
+    # ---- seed the live tables the first time (they start as a copy of the DQ tables)
+    seeded = {}
+    if live:
+        if not conn.cursor().execute("select count(*) from dbo.cfg_dataset").fetchone()[0]:
+            rows = [r.asDict() for r in spark.table("dq_dataset").collect()]
+            _cfg_put(conn, "cfg_dataset", "dataset_id", CFG_DS_COLS, rows, synced=True); seeded["datasets"] = len(rows)
+        if not conn.cursor().execute("select count(*) from dbo.cfg_rule").fetchone()[0]:
+            rows = [r.asDict() for r in spark.table("dq_rule").collect()]
+            _cfg_put(conn, "cfg_rule", "rule_id", CFG_RULE_COLS, rows, synced=True); seeded["rules"] = len(rows)
+        if _cfg_table_ready(conn, "cfg_check_catalogue"):
+            cat = [(r.check_type, r.dimension) for r in spark.table("dq_check_catalogue").select("check_type", "dimension").distinct().collect()]
+            cur = conn.cursor(); cur.execute("delete from dbo.cfg_check_catalogue")
+            if cat: cur.executemany("insert into dbo.cfg_check_catalogue (check_type, dimension) values (?, ?)", cat)
+        conn.commit()
+        if seeded: say("live config seeded from the DQ tables:", seeded)
+
+    # ---- what is waiting
+    pending = {t: read_sql(f"select * from dbo.{t} where applied = 0 order by edit_id") for t in ("dataset_edit", "rule_edit", "remediation_edit")}
+    live_ds = read_sql("select * from dbo.cfg_dataset where synced_at is null or synced_at < updated_at") if live else []
+    live_rules = read_sql("select * from dbo.cfg_rule where synced_at is null or synced_at < updated_at") if live else []
+    purges = read_sql("select purge_id, dataset_id from dbo.cfg_dataset_purge where purged_at is null") if _cfg_table_ready(conn, "cfg_dataset_purge") else []
+    profiles = read_sql("select * from dbo.cfg_profile where synced_at is null") if _cfg_table_ready(conn, "cfg_profile") else []
+    live_ids = {r["dataset_id"] for r in read_sql("select dataset_id from dbo.cfg_dataset")} if live else None
+    if not any(pending.values()) and not live_ds and not live_rules and not purges and not profiles:
+        say("config sync: nothing to apply")
+        return {"applied": 0, "refused": 0, "superseded": 0, "seeded": seeded}
+
+    catalogue = {r.check_type: r.dimension for r in spark.table("dq_check_catalogue").collect()}
+    existing_ds = {r.dataset_id: r.asDict() for r in spark.table("dq_dataset").collect()}
+    dataset_ids = set(existing_ds) | (live_ids or set())
+    _rules0 = spark.table("dq_rule").collect()
+    rule_version = {r.rule_id: (r.version or 0) for r in _rules0}
+    rule_dataset = {r.rule_id: r.dataset_id for r in _rules0}
+    if live:
+        for r in read_sql("select rule_id, dataset_id, version from dbo.cfg_rule"):
+            rule_dataset[r["rule_id"]] = r["dataset_id"]; rule_version[r["rule_id"]] = max(rule_version.get(r["rule_id"], 0), r["version"] or 0)
+
+    log, processed, GONE = [], {"dataset_edit": [], "rule_edit": [], "remediation_edit": []}, set()
+    def note(source, e, key, outcome, msg=""):
+        log.append((NOW, source, int(e["edit_id"]), key, outcome, msg)); processed[source].append(int(e["edit_id"]))
+    def live_note(source, key, outcome, msg=""): log.append((NOW, source, 0, key, outcome, msg))
+    def last_valid(valid, source, keyname):
+        newest = {}
+        for e in valid: newest[e[keyname]] = e
+        for e in valid:
+            if newest[e[keyname]] is not e: note(source, e, e[keyname], "Superseded", "a newer edit for the same item exists")
+        return list(newest.values())
+    def split_cols(s): return [x.strip() for x in (s or "").split(",") if x.strip()]
+    def ids_for(e):
+        old = existing_ds.get(e.get("dataset_id")) or {}
+        return ((e.get("workspace_id") or old.get("workspace_id") or "").strip(), (e.get("lakehouse_id") or old.get("lakehouse_id") or "").strip())
+    _wsn = {}
+    def ws_name(wsid):
+        if not wsid: return None
+        if wsid not in _wsn:
+            try:
+                import sempy.fabric as _fab
+                _wsn[wsid] = _fab.resolve_workspace_name(wsid)
+            except Exception:
+                _wsn[wsid] = None
+        return _wsn[wsid]
+    def next_rule_id(dataset_id):
+        own = sorted(rid for rid, ds in rule_dataset.items() if ds == dataset_id)
+        prefix = re.sub(r"-\d+$", "", own[0]) if own else "R-USR"
+        nums = [int(x.rsplit("-", 1)[1]) for x in rule_dataset if x.startswith(prefix + "-") and x.rsplit("-", 1)[1].isdigit()]
+        new_id = f"{prefix}-{(max(nums) if nums else 0) + 1:03d}"
+        rule_dataset[new_id] = dataset_id
+        return new_id
+
+    # ---- 1. legacy dataset edits (older app versions)
+    valid, deletes = [], {}
+    for e in pending["dataset_edit"]:
+        did = (e.get("dataset_id") or "").strip()
+        if (e.get("domain") or "").startswith(SYNC_DELETE_MARK):
+            if not did: note("dataset_edit", e, "?", "Refused", "dataset_id is required"); continue
+            for v in [v for v in valid if (v.get("dataset_id") or "").strip() == did]:
+                valid.remove(v); note("dataset_edit", v, did, "Superseded", "the dataset was deleted")
+            deletes.setdefault(did, []).append(e)
+            dataset_ids.discard(did); existing_ds.pop(did, None)
+            for rid in [r for r, ds in rule_dataset.items() if ds == did]: rule_dataset.pop(rid); rule_version.pop(rid, None)
+            continue
+        errs = []
+        for f in ("dataset_id", "table_name"):
+            if not (e.get(f) or "").strip(): errs.append(f"{f} is required")
+        if e.get("layer") not in SYNC_LAYERS: errs.append(f"layer '{e.get('layer')}' must be Bronze, Silver, Gold or Reference")
+        if e.get("sla_hours") is not None and e["sla_hours"] <= 0: errs.append("sla_hours must be greater than 0")
+        t = (e.get("table_name") or "").strip()
+        lh = (e.get("lakehouse") or "lh_dq").strip(); sc = (e.get("schema_name") or "dbo").strip()
+        wsid, lhid = ids_for(e)
+        if wsid and lhid: ref = f"abfss://{wsid}@onelake.dfs.fabric.microsoft.com/{lhid}/Tables/{sc}/{t}"
+        else: ref = (t if sc.lower() == "dbo" else f"{sc}.{t}") if lh.lower() == "lh_dq" else f"{lh}.{sc}.{t}"
+        if t:
+            try:
+                cols = set((spark.read.format("delta").load(ref) if wsid and lhid else spark.table(ref)).limit(0).columns)
+                for label, names in (("primary key", split_cols(e.get("primary_key"))), ("PII", split_cols(e.get("pii_columns"))),
+                                     ("load date", split_cols(e.get("load_date_column")))):
+                    missing = [c for c in names if c not in cols]
+                    if missing: errs.append(f"{label} column(s) not in the table: {', '.join(missing)}")
+                if e.get("is_active") and not split_cols(e.get("primary_key")): errs.append("an active dataset needs a primary key column")
+            except Exception:
+                errs.append(f"table '{t}' not found in lakehouse {lh}" + (f" (workspace {wsid})" if wsid else ""))
+        if errs: note("dataset_edit", e, e.get("dataset_id") or "?", "Refused", "; ".join(errs))
+        else: valid.append(e)
+
+    # ---- 2. deletes: legacy delete edits + the app's delete queue (dbo.cfg_dataset_purge). Only explicit requests delete.
+    # A dataset deleted and onboarded again before this sync loses its OLD history here and is registered again in step 3.
+    purge_ids = {p["dataset_id"] for p in purges}
+    valid_ids = {(v.get("dataset_id") or "").strip() for v in valid}
+    targets = set(deletes) | purge_ids
+    if targets:
+        base = (live_ids - set(deletes)) if live_ids is not None else dataset_ids
+        keep = sorted(base | valid_ids)
+        _t = dt.datetime.utcnow()
+        removed = delete_datasets(sorted(targets), keep)
+        say(f"deleted in {(dt.datetime.utcnow() - _t).total_seconds():.1f}s:", removed)
+        what = ", ".join(f"{k} {v}" for k, v in removed.items() if v)
+        for did, edits in deletes.items():
+            for k, e in enumerate(edits):
+                note("dataset_edit", e, did, "Applied", ("deleted with history: " + what if what else "already deleted, nothing left to remove") if k == 0 else "same delete asked again")
+        for did in sorted(purge_ids - set(deletes)):
+            live_note("cfg_dataset", did, "Applied", "deleted with history: " + what if what else "already deleted, nothing left to remove")
+        _c = conn.cursor()
+        if purges: _c.executemany("update dbo.cfg_dataset_purge set purged_at = sysutcdatetime() where purge_id = ?", [(p["purge_id"],) for p in purges])
+        if deletes and live:                                     # a legacy delete removes the live rows too
+            for did in deletes:
+                if did not in valid_ids:
+                    _c.execute("delete from dbo.cfg_rule where dataset_id = ?", did); _c.execute("delete from dbo.cfg_dataset where dataset_id = ?", did)
+        _not_in = f"dataset_id not in ({','.join('?' * len(keep))})" if keep else "1 = 1"
+        gone = {t: [r[0] for r in _c.execute(f"select edit_id from dbo.{t} where {_not_in}", *keep).fetchall()]
+                for t in ("dataset_edit", "rule_edit", "remediation_edit")}
+        for t, ids_ in gone.items():
+            if ids_: _c.execute(f"delete from dbo.{t} where {_not_in}", *keep)
+        if _c.execute("select object_id('dbo.quarantine_assignment')").fetchone()[0]:
+            _c.execute(f"delete from dbo.quarantine_assignment where {_not_in}", *keep)
+        conn.commit()
+        _gone_cond = F.lit(False)
+        for t, ids_ in gone.items():
+            if ids_: _gone_cond = _gone_cond | ((F.col("source") == t) & F.col("edit_id").isin(ids_))
+        if any(gone.values()): DeltaTable.forName(spark, "dq_config_log").delete(_gone_cond)
+        GONE = {(t, i) for t, v in gone.items() for i in v}
+        dataset_ids = set(keep)
+        # live rows of a re-onboarded dataset must be written again (its old dq_dataset / dq_rule rows were just removed)
+        if live:
+            back = sorted(targets & set(keep))
+            if back:
+                known_ds = {r["dataset_id"] for r in live_ds}; known_r = {r["rule_id"] for r in live_rules}
+                live_ds += [r for r in read_sql(f"select * from dbo.cfg_dataset where dataset_id in ({','.join('?' * len(back))})", *back) if r["dataset_id"] not in known_ds]
+                live_rules += [r for r in read_sql(f"select * from dbo.cfg_rule where dataset_id in ({','.join('?' * len(back))})", *back) if r["rule_id"] not in known_r]
+
+    # ---- 3. datasets: legacy edits + the app's live changes -> dq_dataset
+    rows = []
+    for e in last_valid(valid, "dataset_edit", "dataset_id"):
+        did = e["dataset_id"].strip()
+        rows.append({"dataset_id": did, "lakehouse": e.get("lakehouse") or "lh_dq", "schema_name": e.get("schema_name") or "dbo",
+                     "table_name": e["table_name"].strip(), "layer": e.get("layer"), "domain": e.get("domain"), "primary_key": e.get("primary_key"),
+                     "owner_email": e.get("owner_email"), "sla_hours": e.get("sla_hours"), "load_date_column": e.get("load_date_column"),
+                     "pii_columns": e.get("pii_columns"), "is_active": bool(e.get("is_active")), "workspace_id": ids_for(e)[0] or None, "lakehouse_id": ids_for(e)[1] or None,
+                     "workspace_name": ws_name(ids_for(e)[0]) or (existing_ds.get(did) or {}).get("workspace_name"),
+                     "onboarded_at": (existing_ds.get(did) or {}).get("onboarded_at") or NOW})
+        note("dataset_edit", e, e["dataset_id"], "Applied", "")
+        dataset_ids.add(did)
+    legacy_ds = list(rows)
+    for r in live_ds:
+        if r["dataset_id"] in {x["dataset_id"] for x in legacy_ds}: continue
+        rows.append({c: r.get(c) for c in CFG_DS_COLS} | {"is_active": bool(r.get("is_active"))})
+        live_note("cfg_dataset", r["dataset_id"], "Applied", "")
+    if rows: _delta_upsert("dq_dataset", "dataset_id", rows)
+    if legacy_ds and live: _cfg_put(conn, "cfg_dataset", "dataset_id", CFG_DS_COLS, legacy_ds, synced=True)
+
+    # ---- 4. rules: legacy edits + live changes -> dq_rule
+    valid = []
+    for e in pending["rule_edit"]:
+        errs = []
+        if not (e.get("rule_id") or "").strip(): errs.append("rule_id is required")
+        if e.get("dataset_id") not in dataset_ids: errs.append(f"unknown dataset_id '{e.get('dataset_id')}'")
+        if e.get("check_type") not in catalogue: errs.append(f"unknown check_type '{e.get('check_type')}'")
+        if e.get("severity") not in WEIGHT: errs.append(f"severity '{e.get('severity')}' must be Critical, Warning or Info")
+        thr = e.get("threshold_pct")
+        if thr is None or not (0 <= float(thr) <= 100): errs.append(f"threshold_pct '{thr}' must be between 0 and 100")
+        if e.get("params_json"):
+            try:
+                if not isinstance(json.loads(e["params_json"]), dict): errs.append("params_json must be a JSON object")
+            except Exception: errs.append("params_json is not valid JSON")
+        if errs: note("rule_edit", e, e.get("rule_id") or "?", "Refused", "; ".join(errs))
+        else:
+            if e["rule_id"].strip().upper().startswith("NEW-"): e["rule_id"] = next_rule_id(e["dataset_id"])
+            valid.append(e)
+    rows = []
+    for e in last_valid(valid, "rule_edit", "rule_id"):
+        rid = e["rule_id"].strip()
+        rows.append({"rule_id": rid, "dataset_id": e["dataset_id"], "column_name": e.get("column_name"),
+                     "dimension": e.get("dimension") or catalogue[e["check_type"]], "check_type": e["check_type"],
+                     "params_json": e.get("params_json") or "{}", "threshold_pct": e["threshold_pct"], "severity": e["severity"],
+                     "weight": e.get("weight") or WEIGHT[e["severity"]], "is_active": bool(e.get("is_active")),
+                     "description": e.get("description"), "version": rule_version.get(rid, 0) + 1,
+                     "modified_by": e.get("modified_by") or "dq_app", "modified_at": e.get("modified_at") or NOW})
+        note("rule_edit", e, rid, "Applied", "")
+    legacy_rules = list(rows)
+    for r in live_rules:
+        if r["rule_id"] in {x["rule_id"] for x in legacy_rules} or r["dataset_id"] not in dataset_ids: continue
+        rows.append({c: r.get(c) for c in CFG_RULE_COLS} | {"is_active": bool(r.get("is_active")), "modified_at": r.get("updated_at") or NOW})
+        live_note("cfg_rule", r["rule_id"], "Applied", "")
+    if rows: _delta_upsert("dq_rule", "rule_id", rows)
+    if legacy_rules and live: _cfg_put(conn, "cfg_rule", "rule_id", CFG_RULE_COLS, legacy_rules, synced=True)
+
+    # ---- 5. quarantine status (the app writes remediation_edit; the newest click per record wins)
+    rkey = lambda e: f"{e.get('dataset_id')}/{e.get('rule_id')}/{e.get('record_key')}"
+    valid = []
+    for e in pending["remediation_edit"]:
+        if e.get("status") not in SYNC_STATUSES:
+            note("remediation_edit", e, rkey(e), "Refused", f"status '{e.get('status')}' must be one of {', '.join(SYNC_STATUSES)}")
+        else:
+            e["rkey"] = rkey(e); valid.append(e)
+    latest = last_valid(valid, "remediation_edit", "rkey")
+    if latest:
+        src = spark.createDataFrame([(e["dataset_id"], e["rule_id"], e["record_key"], e["status"]) for e in latest],
+                                    "dataset_id string, rule_id string, record_key string, status string")
+        found = {f"{r.dataset_id}/{r.rule_id}/{r.record_key}" for r in
+                 spark.table("dq_quarantine").select("dataset_id", "rule_id", "record_key").join(src.select("dataset_id", "rule_id", "record_key"),
+                                                                                           ["dataset_id", "rule_id", "record_key"]).distinct().collect()}
+        (DeltaTable.forName(spark, "dq_quarantine").alias("t")
+            .merge(src.alias("s"), "t.dataset_id = s.dataset_id AND t.rule_id = s.rule_id AND t.record_key = s.record_key")
+            .whenMatchedUpdate(set={"remediation_status": "s.status"}).execute())
+        for e in latest:
+            if e["rkey"] in found: note("remediation_edit", e, e["rkey"], "Applied", "")
+            else: note("remediation_edit", e, e["rkey"], "Refused", "no quarantine row matches dataset, rule and record key")
+
+    # ---- 6. profiles made by the app -> dq_profile
+    if profiles:
+        names = ["dataset_id", "column_name", "data_type", "row_count", "null_count", "null_pct", "distinct_count", "min_value", "max_value", "top_values", "top_patterns", "profiled_at"]
+        prow = [tuple(None if v is None else str(v) for v in (p["dataset_id"], p["column_name"], p["data_type"], p["row_count"], p["null_count"], p["null_pct"],
+                p["distinct_count"], p["min_value"], p["max_value"], p["top_values"], "[]", p["profiled_at"])) for p in profiles]
+        pdf = spark.createDataFrame(prow, ", ".join(f"{n} string" for n in names))
+        target = spark.table("dq_profile").schema
+        pdf = pdf.select(*[(F.col(f.name) if f.name in names else F.lit(None)).cast(f.dataType).alias(f.name) for f in target])
+        pdf.write.format("delta").mode("append").saveAsTable("dq_profile")
+        conn.cursor().executemany("update dbo.cfg_profile set synced_at = sysutcdatetime() where profile_id = ?", [(p["profile_id"],) for p in profiles])
+
+    # ---- 7. log, mark everything applied
+    log_rows = [l for l in log if (l[1], l[2]) not in GONE]
+    if log_rows:
+        spark.createDataFrame(log_rows, schema="log_ts string, source string, edit_id int, item_key string, outcome string, message string") \
+             .withColumn("log_ts", F.col("log_ts").cast("timestamp")).write.mode("append").insertInto("dq_config_log")
+    cur = conn.cursor()
+    for table, ids in processed.items():
+        if ids: cur.executemany(f"UPDATE dbo.{table} SET applied = 1 WHERE edit_id = ?", [(i,) for i in ids])
+    if live:   # only rows read above, and not changed again since (updated_at <= the snapshot)
+        if live_ds: cur.executemany("update dbo.cfg_dataset set synced_at = updated_at where dataset_id = ? and updated_at <= ?", [(r["dataset_id"], snapshot) for r in live_ds])
+        if live_rules: cur.executemany("update dbo.cfg_rule set synced_at = updated_at where rule_id = ? and updated_at <= ?", [(r["rule_id"], snapshot) for r in live_rules])
+    conn.commit()
+    summary = {"applied": sum(1 for l in log if l[4] == "Applied"), "refused": sum(1 for l in log if l[4] == "Refused"),
+               "superseded": sum(1 for l in log if l[4] == "Superseded"), "seeded": seeded,
+               "live": {"datasets": len(live_ds), "rules": len(live_rules), "deleted": len(purges), "profiles": len(profiles)}}
+    say("config sync:", summary)
+    for l in log:
+        if l[4] == "Refused": say("REFUSED", l[1], l[2], l[3], "->", l[5])
+    return summary
+
 # ---------------------------------------------------------------- reporting tables (Power BI Direct Lake reads these)
 def build_reporting():
+    # changes saved in the app while the checks ran are applied now, at the end of the job
+    try: sync_config(verbose=False)
+    except Exception as ex: print(f"config sync skipped: {str(ex)[:300]}")
     spark.sql("""
       CREATE OR REPLACE TEMP VIEW v_latest_run AS
       SELECT * FROM (SELECT r.*, row_number() OVER (PARTITION BY dataset_id, run_date ORDER BY end_ts DESC) rn FROM dq_run r) WHERE rn = 1""")

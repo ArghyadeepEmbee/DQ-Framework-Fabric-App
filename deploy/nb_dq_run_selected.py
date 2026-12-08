@@ -12,7 +12,11 @@ pipeline_run_id = "dq-console"   # parameter: stamped on dq_run so the runs can 
 import json, time
 from concurrent.futures import ThreadPoolExecutor
 
-active = {r.dataset_id: r.asDict() for r in spark.table("dq_dataset").where("is_active").collect()}
+# changes saved in the app (new datasets, rule edits, deletes) reach the DQ tables first, so these checks use them
+try: sync_config(verbose=False)
+except Exception as ex: print(f"config sync skipped: {str(ex)[:300]}")
+
+active ={r.dataset_id: r.asDict() for r in spark.table("dq_dataset").where("is_active").collect()}
 wanted = [x.strip() for x in dataset_ids.split(",") if x.strip()] or sorted(active)
 t0 = time.time()
 

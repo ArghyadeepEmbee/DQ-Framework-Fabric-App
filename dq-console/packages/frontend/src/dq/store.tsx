@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  HOME_WORKSPACE_ID, listWorkspaces, loadDatasets, loadDimensions, loadPendingDatasetEdits, loadQuarantineCounts, loadResults, loadRules, loadRuns, loadScores,
+  HOME_WORKSPACE_ID, byNewest, listWorkspaces, loadDatasets, loadDimensions, loadLiveConfig, loadPendingDatasetEdits, loadPendingStatuses, loadQuarantineCounts,
+  loadResults, loadRules, loadRuns, loadScores,
   type Dataset, type DimRow, type PendingDatasetEdit, type ResultRow, type Rule, type RunRow, type ScoreRow,
 } from './api';
 import { TABLE_TYPES, W } from './ui';
@@ -19,7 +20,12 @@ type Data = {
   pending: PendingDatasetEdit[];
   /** every check run with its exact time, newest first (dq_run) */
   runs: RunRow[];
+  /** live configuration: saved changes waiting for the sync into the DQ tables, and the check job running now */
+  sync: SyncState;
+  /** quarantine status changes not yet in dq_quarantine: "dataset|rule|record key" -> status */
+  statusPending: Record<string, string>;
 };
+export type SyncState = { live: boolean; datasets: number; rules: number; deletes: number; statuses: number; jobRunning: string };
 type Store = Data & {
   loading: boolean; error: string; reload: () => Promise<void>;
   /** datasets whose delete is saved: hidden everywhere at once, the sync removes them in the background */
@@ -40,7 +46,8 @@ export const useDq = () => {
 };
 export const StoreProvider = Ctx.Provider;
 
-const empty: Data = { datasets: [], rules: [], scores: [], dims: [], latestResults: [], qcounts: [], workspaces: [], pending: [], runs: [] };
+const empty: Data = { datasets: [], rules: [], scores: [], dims: [], latestResults: [], qcounts: [], workspaces: [], pending: [], runs: [],
+  sync: { live: false, datasets: 0, rules: 0, deletes: 0, statuses: 0, jobRunning: '' }, statusPending: {} };
 
 export function useDqData(): Omit<Store, 'toast' | 'openDrawer' | 'closeDrawer' | 'go'> {
   const [data, setData] = useState<Data>(empty);
@@ -49,18 +56,32 @@ export function useDqData(): Omit<Store, 'toast' | 'openDrawer' | 'closeDrawer' 
   const [hidden, setHidden] = useState<string[]>([]);   // deletes saved in this session, until the registry no longer has them
 
   const fetchAll = useCallback(async (): Promise<Data> => {
-    const [datasets, rules, scores, dims, workspaces, pending, runs] = await Promise.all([
-      loadDatasets(), loadRules(), loadScores(), loadDimensions(),
+    // datasets and rules come from the live configuration (instant after a save); the DQ Model is the fallback
+    const live = await loadLiveConfig().catch(() => null);
+    const useLive = !!live?.seeded;
+    const [datasets, rules, scores, dims, workspaces, legacyPending, runs, statusPending] = await Promise.all([
+      useLive ? Promise.resolve([...live!.datasets].sort(byNewest)) : loadDatasets(),
+      useLive ? Promise.resolve(live!.rules) : loadRules(),
+      loadScores(), loadDimensions(),
       listWorkspaces().catch(() => [] as { id: string; name: string }[]),
       loadPendingDatasetEdits().catch(() => [] as PendingDatasetEdit[]),
       loadRuns(),
+      loadPendingStatuses().catch(() => ({} as Record<string, string>)),
     ]);
+    const now = new Date().toISOString();
+    // deleted and not onboarded again: the history still waits for the sync (a dataset onboarded again is simply listed)
+    const registered = new Set(datasets.map((x) => x.dataset_id));
+    const deletes = useLive ? live!.deleting.filter((id) => !registered.has(id)) : [];
+    const pending: PendingDatasetEdit[] = [...legacyPending,
+      ...deletes.map((id, i) => ({ edit_id: -1 - i, dataset_id: id, kind: 'delete' as const, lakehouse: '', layer: '', at: now }))];
+    const sync: SyncState = { live: useLive, datasets: datasets.filter((x) => x.pending_sync).length, rules: rules.filter((x) => x.pending_sync).length,
+      deletes: deletes.length, statuses: Object.keys(statusPending).length, jobRunning: live?.jobRunning ?? '' };
     // latest run per dataset (scores are sorted most recent first)
     const seen = new Set<string>();
     const latestIds: string[] = [];
     for (const s of scores) if (!seen.has(s.dataset_id)) { seen.add(s.dataset_id); latestIds.push(s.run_id); }
     const [latestResults, qcounts] = await Promise.all([loadResults(latestIds), loadQuarantineCounts(latestIds).catch(() => [])]);
-    return { datasets, rules, scores, dims, latestResults, qcounts, workspaces, pending, runs };
+    return { datasets, rules, scores, dims, latestResults, qcounts, workspaces, pending, runs, sync, statusPending };
   }, []);
 
   const reload = useCallback(async () => {

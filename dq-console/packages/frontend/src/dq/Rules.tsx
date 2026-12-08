@@ -1,61 +1,31 @@
 import { useState } from 'react';
-import { loadConfigLog, runWithRetry, saveRuleEdit, type Rule } from './api';
+import { saveRuleEdit, type Rule } from './api';
+import { SyncStatus } from './SyncStatus';
 import { CHECKS, DIMS, paramText, parseParams } from './catalog';
 import { useDq } from './store';
 import { Badge, ErrorCard, Loading, TABLE_TYPES } from './ui';
 import { useEffect } from 'react';
 import { act } from './DqApp';
 
-let applying: Promise<void> | null = null;
-let applyAgain = false;
 /**
- * Applies pending edits: ONE nb_dq_config_sync at a time. A call while a sync is running does not start a second Spark job;
- * it waits for the running one and then runs one more sync, which picks up every edit saved in the meantime.
+ * Saves now apply at once (Functions write the live configuration), so "applying" is just a quick reload of the app's data.
+ * The DQ tables get the change at the start and end of the next check run (no notebook is started for an edit).
  */
-export function applyEditsNow(toast: (m: string, ms?: number) => void, reload: () => Promise<void>): Promise<void> {
-  if (applying) {
-    applyAgain = true;
-    toast('Saved. A sync is already running; your change is applied right after it.', 6000);
-    return applying;
-  }
-  applying = (async () => {
-    try { do { applyAgain = false; await runSyncOnce(toast, reload); } while (applyAgain); }
-    finally { applying = null; }
-  })();
-  return applying;
+export function applyEditsNow(_toast: (m: string, ms?: number) => void, reload: () => Promise<void>): Promise<void> {
+  return reload();
 }
 
-async function runSyncOnce(toast: (m: string, ms?: number) => void, reload: () => Promise<void>) {
-  toast('Applying edits…', 600000);
-  const since = Date.now() - 20000; // the sync stamps its log rows when it starts (UTC); allow for clock drift
-  try {
-    const j = await runWithRetry('nb_dq_config_sync', {}, (s) => toast(`Applying changes in the background (nb_dq_config_sync): ${s} · you can keep working`, 600000));
-    if (j.status !== 'Completed') {
-      toast(`Edits are saved but not applied yet: the sync ${j.status}${j.failureMessage ? ` (${j.failureMessage})` : ''}. They are applied by the next sync; press "Apply edits now" on the Rules page to try again.`, 15000);
-      await reload(); return;
-    }
-    await new Promise((r) => setTimeout(r, 6000)); // give the DQ Model a moment to pick up the new table versions
-    await reload();
-    const recent = (await loadConfigLog().catch(() => [])).filter((l) => l.ts >= since);
-    const refused = recent.filter((l) => l.outcome === 'Refused');
-    const applied = recent.filter((l) => l.outcome === 'Applied').length;
-    if (refused.length) toast(`Not applied: ${refused.map((l) => `${l.item_key} — ${l.message}`).join(' | ')}`, 14000);
-    else if (applied) toast(`${applied} edit${applied === 1 ? '' : 's'} applied.`, 4000);
-    else toast('Sync finished. If a change is not visible yet, wait a moment and reload.', 6000);
-  } catch (e) { toast(`Could not apply edits: ${(e as Error).message}`, 8000); }
-}
-
-let syncTimer: number | undefined;
-/** Runs the sync shortly after a save (debounced; applyEditsNow never runs two at once) so edits apply without a second click. */
-export function autoSync(toast: (m: string, ms?: number) => void, reload: () => Promise<void>) {
-  window.clearTimeout(syncTimer);
-  syncTimer = window.setTimeout(() => { void applyEditsNow(toast, reload); }, 2500);
+let reloadTimer: number | undefined;
+/** Reloads shortly after a save (several quick saves cause one reload). */
+export function autoSync(_toast: (m: string, ms?: number) => void, reload: () => Promise<void>) {
+  window.clearTimeout(reloadTimer);
+  reloadTimer = window.setTimeout(() => { void reload(); }, 300);
 }
 
 export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFilter: (s: string) => void }) {
   const d = useDq();
   const [busy, setBusy] = useState('');
-  const [pend, setPend] = useState<Record<string, boolean>>({}); // rule_id -> value saved but not yet applied by the sync
+  const [pend, setPend] = useState<Record<string, boolean>>({}); // rule_id -> value just saved, until the reload shows it
   const eff = (r: Rule) => pend[r.rule_id] ?? r.is_active;
   const list = d.rules.filter((r) => dsFilter === 'ALL' || r.dataset_id === dsFilter);
 
@@ -75,10 +45,9 @@ export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFi
     setBusy(r.rule_id);
     try {
       const next = !eff(r);
-      await saveRuleEdit({ ...r, is_active: next }, next ? 'Rule activated' : 'Rule retired'); // complete row: the sync replaces the whole rule
+      await saveRuleEdit({ ...r, is_active: next }, next ? 'Rule activated' : 'Rule retired'); // complete row: the whole rule is saved
       setPend((p) => ({ ...p, [r.rule_id]: next }));
-      d.toast(`${r.rule_id} ${next ? 'activate' : 'retire'} saved · applying…`);
-      // the switch shows the saved value until the sync has run; then it shows what dq_rule really holds (a refused edit flips back)
+      d.toast(`${r.rule_id} ${next ? 'activated' : 'retired'}.`);
       autoSync(d.toast, async () => { await d.reload(); setPend({}); });
     } catch (e) { d.toast(`Could not save: ${(e as Error).message}`); }
     setBusy('');
@@ -97,7 +66,7 @@ export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFi
           </optgroup>)}
         </select>
         <span style={{ flex: 1 }} /><span className="muted">{list.length} rules · {list.filter(eff).length} active</span>
-        <button className="btn sm" onClick={() => void applyEditsNow(d.toast, d.reload)}>Apply edits now</button>
+        <SyncStatus only="rules" />
       </div>
       <div className="card" style={{ padding: 0 }}>
         <table><thead><tr><th>Active</th><th>Rule</th><th>Dataset</th><th>Column</th><th>Dimension</th><th>Check</th><th>Parameters</th><th>Threshold</th><th>Severity</th><th>Last result</th><th /></tr></thead>
@@ -107,7 +76,7 @@ export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFi
               return (
                 <tr key={r.rule_id}>
                   <td><button className={`switch ${eff(r) ? 'on' : ''}`} disabled={busy === r.rule_id} onClick={() => void toggle(r)} aria-label={`Toggle ${r.rule_id}`} />
-                    {r.rule_id in pend && <div className="muted" style={{ fontSize: 11 }}>pending sync</div>}</td>
+                    {r.pending_sync && !(r.rule_id in pend) && <div className="sync-note" title="Saved and active in the app; the DQ tables get it at the next check run">waiting for sync</div>}</td>
                   <td><b>{r.rule_id}</b><div className="muted" style={{ fontSize: 12 }}>{r.description} · v{r.version}</div></td><td>{r.dataset_id}</td><td className="mono">{r.column_name || '—'}</td>
                   <td>{r.dimension}</td><td>{CHECKS[r.check_type]?.label ?? r.check_type}</td>
                   <td className="mono" style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.params_json}>{paramText(r.params_json)}</td>
@@ -149,8 +118,7 @@ function RuleForm({ initial, defaultDataset }: { initial?: Rule; defaultDataset:
     return out;
   };
 
-  // A new rule gets a temporary id. The sync notebook replaces it with the next free number (e.g. R-BRZ-007) when it
-  // applies the edit, so two rules added quickly can never receive the same id.
+  // A new rule gets a temporary id; the save function replaces it with the next free number of its dataset (e.g. R-BRZ-007).
   const newId = () => `NEW-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
 
   const save = async () => {
@@ -163,13 +131,13 @@ function RuleForm({ initial, defaultDataset }: { initial?: Rule; defaultDataset:
     const id = isNew ? newId() : f.rule_id;
     setSaving(true);
     try {
-      await saveRuleEdit({
+      const saved = await saveRuleEdit({
         ...f, rule_id: id, dimension: ck.dim, column_name: ck.nocol ? '' : f.column_name.trim(),
         params_json: JSON.stringify(p), threshold_pct: ck.table ? 100 : Number(f.threshold_pct),
         description: f.description || `${ck.label}${f.column_name ? ` on ${f.column_name}` : ''}`,
       });
       d.closeDrawer();
-      d.toast(isNew ? 'New rule saved · the rule id is assigned when it is applied…' : `${id} saved · applying…`);
+      d.toast(isNew ? `New rule ${saved} saved.` : `${saved} saved.`);
       autoSync(d.toast, d.reload);
     } catch (e) { setErr(`Could not save: ${(e as Error).message}`); setSaving(false); }
   };
@@ -215,7 +183,7 @@ function RuleForm({ initial, defaultDataset }: { initial?: Rule; defaultDataset:
       </div>
       <footer>
         {!isNew && <button className="btn" style={{ marginRight: 'auto', color: 'var(--bad)' }} disabled={saving}
-          onClick={() => { setSaving(true); void saveRuleEdit({ ...f, is_active: false }, 'Rule retired').then(() => { d.closeDrawer(); d.toast(`${f.rule_id} retire saved · applying…`); autoSync(d.toast, d.reload); }).catch((e) => { setErr(String(e.message)); setSaving(false); }); }}>Retire</button>}
+          onClick={() => { setSaving(true); void saveRuleEdit({ ...f, is_active: false }, 'Rule retired').then(() => { d.closeDrawer(); d.toast(`${f.rule_id} retired.`); autoSync(d.toast, d.reload); }).catch((e) => { setErr(String(e.message)); setSaving(false); }); }}>Retire</button>}
         <button className="btn" onClick={d.closeDrawer}>Cancel</button><button className="btn pri" disabled={saving} onClick={() => void save()}>Save rule</button>
       </footer>
     </>

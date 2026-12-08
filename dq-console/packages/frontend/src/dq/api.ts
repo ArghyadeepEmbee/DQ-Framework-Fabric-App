@@ -39,10 +39,13 @@ export type Dataset = {
   workspace_id: string; lakehouse_id: string;
   /** when the dataset was first registered (UTC ISO text from dq_dataset.onboarded_at); '' when unknown */
   onboarded_at?: string;
+  /** saved in the app but not yet copied into the DQ tables (the next check run does it) */
+  pending_sync?: boolean;
 };
 export type Rule = {
   rule_id: string; dataset_id: string; column_name: string; dimension: string; check_type: string; params_json: string;
   threshold_pct: number; severity: string; is_active: boolean; description: string; version: number;
+  pending_sync?: boolean;
 };
 export type ScoreRow = {
   run_date: string; run_id: string; dataset_id: string; status: string; dq_score: number; rules_total: number;
@@ -234,8 +237,18 @@ export async function loadStandardRules(): Promise<StdRule[]> {
   }));
 }
 
-/** Latest profile of a dataset (one row per column, from dq_profile). Empty when the dataset was never profiled. */
+/**
+ * Latest profile of a dataset (one row per column). The app's own profiles (SQL endpoint, dbo.cfg_profile) come first;
+ * otherwise dq_profile in the DQ Model (profiles made by the notebook). Empty when the dataset was never profiled.
+ */
 export async function loadProfile(datasetId: string): Promise<ColInfo[]> {
+  const mine = await (await fns()).latestProfile.invoke({ datasetId }).catch(() => [] as ColInfo[]);
+  const model = await loadModelProfile(datasetId).catch(() => [] as ColInfo[]);
+  if (!mine.length) return model;
+  if (!model.length) return mine;
+  return utcMs(mine[0].profiled_at) >= utcMs(model[0].profiled_at) ? mine : model;   // the newer of the two
+}
+async function loadModelProfile(datasetId: string): Promise<ColInfo[]> {
   const id = q(datasetId);
   // the latest timestamp is computed once, outside FILTER: inside it CALCULATE would see only the current row (context transition)
   const rows = await dax(`EVALUATE VAR latest = CALCULATE(MAX(dq_profile[profiled_at]), dq_profile[dataset_id] = ${id})
@@ -268,33 +281,41 @@ export const rebuildReports = (onTick: (s: string) => void) => runAndWait('nb_dq
 async function cfg() {
   return (await getRayfinClient()).connectors.dqconfig;
 }
-// Every save stamps modified_by with the signed-in user and writes an audit entry (the server stamps the audit user itself).
-export async function saveRuleEdit(r: Rule, action?: string) {
-  const by = (await currentUser()) || undefined;
-  await (await cfg()).RuleEdit.create({
-    ruleId: r.rule_id, datasetId: r.dataset_id, columnName: r.column_name || undefined, dimension: r.dimension || undefined,
-    checkType: r.check_type, paramsJson: r.params_json || '{}', thresholdPct: r.threshold_pct, severity: r.severity,
-    isActive: r.is_active, description: r.description || undefined, modifiedBy: by, applied: false,
-  });
-  const isNew = r.rule_id.toUpperCase().startsWith('NEW-');
-  void logAudit('Rules', action ?? (isNew ? 'Rule created' : 'Rule edited'), isNew ? `${r.dataset_id} (new rule)` : r.rule_id,
-    `${r.dataset_id} · ${r.check_type}${r.column_name ? ` on ${r.column_name}` : ''} · ${r.severity} · threshold ${r.threshold_pct}% · ${r.is_active ? 'active' : 'inactive'}`, 'Saved', r.dataset_id);
+// Saves go through Functions into the live configuration (sqldb_dq_config dbo.cfg_*): validated, applied and audited at once,
+// with no notebook in the way. The DQ tables in lh_dq follow at the next check run (sync_config in nb_dq_lib).
+/** Saves a rule (create or edit). Throws with the reason when the rule is not valid. Returns the rule id (new rules get one). */
+export async function saveRuleEdit(r: Rule, action?: string): Promise<string> {
+  const res = await (await fns()).saveRule.invoke({ ruleJson: JSON.stringify(r), action: action ?? '' });
+  if (!res.ok) throw new Error(res.message);
+  return res.ruleId;
 }
-export async function saveDatasetEdit(d: Dataset, action?: string) {
-  const by = (await currentUser()) || undefined;
-  await (await cfg()).DatasetEdit.create({
-    datasetId: d.dataset_id, lakehouse: d.lakehouse, schemaName: d.schema_name, tableName: d.table_name, layer: d.layer || undefined,
-    domain: d.domain || undefined, primaryKey: d.primary_key || undefined, ownerEmail: d.owner_email || undefined, slaHours: d.sla_hours,
-    loadDateColumn: d.load_date_column || undefined, piiColumns: d.pii_columns || undefined, isActive: d.is_active,
-    workspaceId: d.workspace_id || undefined, lakehouseId: d.lakehouse_id || undefined, modifiedBy: by, applied: false,
-  });
-  const del = (d.domain || '').startsWith(DELETE_MARK);
-  void logAudit('Datasets', action ?? (del ? 'Dataset deleted' : 'Dataset saved'), d.dataset_id,
-    del ? 'with its rules and history (runs, results, quarantine, profile)' : `${d.lakehouse}.${d.schema_name}.${d.table_name} · ${d.layer || 'no stage'} · ${d.is_active ? 'active' : 'inactive'}`);
+/** Saves a dataset (onboard, edit, activate, retire). Throws with the reason when it is not valid; returns a note (e.g. columns not checked). */
+export async function saveDatasetEdit(d: Dataset, action?: string): Promise<string> {
+  const res = await (await fns()).saveDataset.invoke({ datasetJson: JSON.stringify(d), action: action ?? '' });
+  if (!res.ok) throw new Error(res.message);
+  return res.note;
 }
-/** Marker nb_dq_config_sync reads in dataset_edit.domain: delete the dataset, its rules and all its history. */
+/** Deletes a dataset and its rules at once; its history leaves the DQ tables at the next check run. */
+export async function requestDatasetDelete(d: Dataset) {
+  const res = await (await fns()).deleteDataset.invoke({ datasetId: d.dataset_id });
+  if (!res.ok) throw new Error(res.message);
+}
+/** Marker older app versions wrote in dataset_edit.domain to delete a dataset (still understood by the sync). */
 export const DELETE_MARK = '__dq_action__:delete';
-export const requestDatasetDelete = (d: Dataset) => saveDatasetEdit({ ...d, domain: DELETE_MARK, is_active: false }, 'Dataset deleted');
+
+export type LiveConfig = Awaited<ReturnType<typeof loadLiveConfig>>;
+/** Datasets, rules, deletes waiting for the sync and the check job running now, from the live configuration. */
+export const loadLiveConfig = async () => (await fns()).listConfig.invoke();
+/** Quarantine status changes not yet copied into dq_quarantine: "dataset|rule|record key" -> newest status. */
+export async function loadPendingStatuses(): Promise<Record<string, string>> {
+  const rows = await (await cfg()).RemediationEdit.findMany(['editId', 'datasetId', 'ruleId', 'recordKey', 'status'], { applied: { eq: false } });
+  const out: Record<string, string> = {};
+  for (const r of [...rows].sort((a, b) => Number(a.editId) - Number(b.editId))) out[`${str(r.datasetId)}|${str(r.ruleId)}|${str(r.recordKey)}`] = str(r.status);
+  return out;
+}
+/** Profiles a table on its lakehouse SQL endpoint (seconds, no Spark). ok = false when the endpoint cannot do it. */
+export const profileTable = async (p: { workspaceId: string; lakehouseId: string; lakehouseName: string; schemaName: string; tableName: string; datasetId: string }) =>
+  (await fns()).profileTable.invoke(p);
 export async function saveRemediation(datasetId: string, ruleId: string, recordKey: string, status: string, by?: string) {
   const who = by || (await currentUser()) || undefined;
   await (await cfg()).RemediationEdit.create({ datasetId, ruleId, recordKey, status, modifiedBy: who, applied: false });

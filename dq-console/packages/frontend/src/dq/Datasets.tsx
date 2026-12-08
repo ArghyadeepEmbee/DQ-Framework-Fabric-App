@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  HOME_WORKSPACE_ID, LAKEHOUSE_NAME, listLakehouses, listLakehouseTables, loadProfile, loadStandardRules, requestDatasetDelete, runChecks, runWithRetry, utcMs,
+  HOME_WORKSPACE_ID, LAKEHOUSE_NAME, listLakehouses, listLakehouseTables, loadProfile, loadStandardRules, profileTable, requestDatasetDelete, runChecks, runWithRetry, utcMs,
   saveDatasetEdit, saveRuleEdit, type Dataset, listAccessMembers, listDatasetSettings, saveDatasetSettings, type AccessMember, type DatasetSetting,
 } from './api';
+import { SyncStatus } from './SyncStatus';
 
 /** Picks a person who has a role in the dataset's workspace; an address saved earlier stays selectable even if it has no role now. */
 function PersonPick({ label, value, onChange, people, disabled }: { label: string; value: string; onChange: (v: string) => void; people?: AccessMember[]; disabled?: boolean }) {
@@ -66,7 +67,8 @@ export function DatasetsView({ onOpenResults }: { onOpenResults: (id: string) =>
   const activate = async (x: Dataset) => {
     if (!split(x.primary_key).length) { d.toast('Set a primary key first: open Edit, choose the key on the Profile step, and save as active.', 7000); return; }
     mark([x.dataset_id], 'Activating…');
-    try { await saveDatasetEdit({ ...x, is_active: true }, 'Dataset activated'); await applyEditsNow(d.toast, d.reload); }
+    try { await saveDatasetEdit({ ...x, is_active: true }, 'Dataset activated'); await applyEditsNow(d.toast, d.reload); d.toast(`${x.dataset_id} activated.`); }
+    catch (e) { d.toast(`Could not activate: ${(e as Error).message}`, 10000); }
     finally { mark([x.dataset_id], null); }
   };
   /** Checks of every chosen active dataset in ONE job; the rows show "Checking…" until it ends. */
@@ -101,10 +103,11 @@ export function DatasetsView({ onOpenResults }: { onOpenResults: (id: string) =>
   return (
     <>
       {(d.deleting.length > 0 || adding.length > 0) && <div className="banner" role="status">
-        {d.deleting.length > 0 && <>Deleting {d.deleting.length} dataset{d.deleting.length === 1 ? '' : 's'} in the background ({d.deleting.join(', ')}). They are already gone from the app; the sync removes their history within a minute or two. </>}
+        {d.deleting.length > 0 && <>Deleted {d.deleting.length} dataset{d.deleting.length === 1 ? '' : 's'} ({d.deleting.join(', ')}). {d.deleting.length === 1 ? 'It is' : 'They are'} already gone from the app; {d.deleting.length === 1 ? 'its' : 'their'} history leaves the DQ tables {d.sync.jobRunning ? 'when the check run in progress finishes' : 'at the next check run'}. </>}
         {adding.length > 0 && <>Adding {adding.length} dataset{adding.length === 1 ? '' : 's'} in the background.</>}
         <span className="muted">You can keep working.</span>
       </div>}
+      <div className="toolbar" style={{ marginTop: 0 }}><span style={{ flex: 1 }} /><SyncStatus only="datasets" /></div>
       {chosen.length > 0 && <div className="card selbar" role="region" aria-label="Selected datasets">
         <b>{chosen.length} selected</b>
         <button className="btn sm pri" disabled={checking || !chosen.some((x) => x.is_active)} onClick={() => void runSelected(chosen)}
@@ -130,6 +133,7 @@ export function DatasetsView({ onOpenResults }: { onOpenResults: (id: string) =>
               <tr key={x.dataset_id} className={sel.includes(x.dataset_id) ? 'sel' : undefined} style={x.is_active && !q ? undefined : { opacity: 0.6 }}>
                 <td><input type="checkbox" aria-label={`Select ${x.dataset_id}`} disabled={!!q} checked={sel.includes(x.dataset_id)} onChange={(ev) => toggle(x.dataset_id, ev.target.checked)} /></td>
                 <td><b className="dsid">{x.dataset_id}</b>{q ? <> <Badge cls="Warning">{q}</Badge></> : !x.is_active && <> <Badge cls="neutral">Retired</Badge></>}
+                  {x.pending_sync && !q && <div className="sync-note" title="Saved and active in the app; the DQ tables get it at the next check run">waiting for sync</div>}
                   {x.owner_email && <div className="muted cell2" title="Data owner (alerts)">{x.owner_email}</div>}</td>
                 <td className="nowrap">{x.lakehouse}<div className="muted cell2">{d.workspaceName(x.workspace_id)}</div></td>
                 <td>{stageLabel(x.layer)}</td><td className="mono">{x.primary_key || <span className="muted">—</span>}</td>
@@ -182,7 +186,10 @@ function BulkDrawer({ kind, list, onQueued, onDone }: { kind: 'retire' | 'delete
     }
     onQueued(done);
     d.closeDrawer();
-    try { await applyEditsNow(d.toast, d.reload); } finally { onDone(done); }
+    try {
+      await applyEditsNow(d.toast, d.reload);
+      d.toast(`${done.length === 1 ? done[0] : `${done.length} datasets`} ${del ? 'deleted' : 'retired'}.`);
+    } finally { onDone(done); }
   };
   return (
     <>
@@ -316,14 +323,24 @@ function DatasetWizard({ edit }: { edit?: Dataset }) {
   }, [lookFor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
-   * Profile with nb_dq_profile, reading the table straight from its location: nothing is registered until the final Save,
-   * so an onboarding that is not finished leaves no dataset behind. Then read the new profile back (Direct Lake can lag a little).
+   * Profile the table where it lives; nothing is registered until the final Save, so an onboarding that is not finished
+   * leaves no dataset behind. First on the lakehouse's SQL analytics endpoint (a few seconds, no Spark); if the endpoint
+   * cannot (e.g. it does not list a brand-new table yet), with nb_dq_profile as before.
    */
   const profileNow = async () => {
     setWorking(true); setErr('');
     try {
       const before = (prof.length ? prof : earlier ?? [])[0]?.profiled_at ?? '';
       const loc = isEdit ? edit : { workspace_id: wsId, lakehouse_id: lakeId, schema_name: schema || 'dbo', table_name: table };
+      setMsg(`Profiling ${table} on the SQL endpoint…`);
+      const quick = await profileTable({ workspaceId: loc.workspace_id || HOME_WORKSPACE_ID, lakehouseId: loc.lakehouse_id || '', lakehouseName: isEdit ? edit.lakehouse : lake,
+        schemaName: loc.schema_name || 'dbo', tableName: loc.table_name, datasetId }).catch((e: Error) => ({ ok: false, message: e.message, columns: [] as ColInfo[] }));
+      if (quick.ok && quick.columns.length) {
+        setProf(quick.columns); setProfLoaded(true); setStep(2); setMsg(''); setWorking(false);
+        return;
+      }
+      console.info(`SQL endpoint profile not available (${quick.message}); using nb_dq_profile`);
+      setMsg(`Profiling ${table} (nb_dq_profile)…`);
       const params: Record<string, string> = { dataset_id: datasetId };
       if (loc.workspace_id && loc.lakehouse_id) Object.assign(params, { workspace_id: loc.workspace_id, lakehouse_id: loc.lakehouse_id, schema_name: loc.schema_name || 'dbo', table_name: loc.table_name });
       const j = await runWithRetry('nb_dq_profile', params, (s) => setMsg(`Profiling ${table} (nb_dq_profile): ${s}`));
@@ -379,12 +396,13 @@ function DatasetWizard({ edit }: { edit?: Dataset }) {
       setMsg('Saving …');
       if (contactsChanged) await saveDatasetSettings(contacts);   // instant: no sync needed
       if (!dsChanged && !edits.length) { d.toast('Contacts and previous stage saved.'); d.closeDrawer(); return; }
-      if (dsChanged) await saveDatasetEdit(row, isEdit ? 'Dataset edited' : 'Dataset onboarded');
-      for (const r of edits) await saveRuleEdit(r);
+      // saved and validated at once by Functions (no notebook); the DQ tables follow at the next check run
+      const note = dsChanged ? await saveDatasetEdit(row, isEdit ? 'Dataset edited' : 'Dataset onboarded') : '';
+      for (const [i, r] of edits.entries()) { setMsg(`Saving rules ${i + 1} of ${edits.length} …`); await saveRuleEdit(r); }
       d.hideNow([datasetId], false);            // onboarding again after a delete in this session: show it
       d.closeDrawer();
-      void d.reload();                          // picks up the saved edit, so the list shows "Adding…" at once
       await applyEditsNow(d.toast, d.reload);
+      d.toast(`${datasetId} ${isEdit ? 'saved' : 'onboarded'}${edits.length ? ` with ${edits.length} rule change${edits.length === 1 ? '' : 's'}` : ''}.${note ? ` ${note}` : ''}`, note ? 10000 : 5000);
     } catch (e) { setErr((e as Error).message); setMsg(''); setWorking(false); }
   };
 

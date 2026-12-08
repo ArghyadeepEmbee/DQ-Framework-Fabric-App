@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { loadQuarantine, loadResults, rebuildReports, runAndWait, type QuarantineRow, type ResultRow } from './api';
+import { loadQuarantine, loadResults, runChecks, type QuarantineRow, type ResultRow } from './api';
 import { CHECKS, paramText, parseParams, suggestedFix } from './catalog';
 import { useDq, weightOf } from './store';
 import { Badge, ErrorCard, Loading, PassBar, Ring, StatusBadge, TABLE_TYPES, ago, fmt } from './ui';
@@ -43,15 +43,13 @@ export function ResultsView({ dsId, setDsId, selRule, setSelRule, onOpenQuaranti
   useEffect(() => {
     const h = (ev: Event) => {
       if ((ev as CustomEvent).detail.name !== 'rundsres' || !ds) return;
-      setRunMsg('Starting nb_dq_engine…');
-      runAndWait('nb_dq_engine', { dataset_id: ds.dataset_id, pipeline_run_id: 'dq-console', load_filter: '', as_of_ts: '', fail_on_critical: 'false' },
-        (s) => setRunMsg(`nb_dq_engine: ${s}`))
+      // ONE job (nb_dq_run_selected): applies saved changes to the DQ tables, checks the dataset, rebuilds the scores
+      setRunMsg('Starting the checks…');
+      runChecks([ds.dataset_id], '', (s) => setRunMsg(`Checking ${ds.dataset_id} (nb_dq_run_selected): ${s}`))
         .then(async (j) => {
-          if (j.status !== 'Completed') { setRunMsg(`nb_dq_engine ${j.status}${j.failureMessage ? ` — ${j.failureMessage}` : ''}`); return; }
-          setRunMsg('nb_dq_engine Completed. Rebuilding the reporting tables (nb_dq_reporting)…');
-          const rb = await rebuildReports((s) => setRunMsg(`nb_dq_reporting: ${s}`));
+          if (j.status !== 'Completed') { setRunMsg(`The run ${j.status}${j.failureMessage ? ` — ${j.failureMessage}` : ''}`); return; }
           await new Promise((r) => setTimeout(r, 6000)); // let the DQ Model pick up the new table versions
-          setRunMsg(rb.status === 'Completed' ? 'Done. Results and Overview are up to date.' : `nb_dq_reporting ${rb.status}${rb.failureMessage ? ` — ${rb.failureMessage}` : ''}`);
+          setRunMsg('Done. Results and Overview are up to date.');
           await d.reload();
         })
         .catch((e) => setRunMsg(`Could not run: ${e.message}`));

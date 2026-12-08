@@ -6,7 +6,8 @@ import {
 import { NO_SUGGESTION, verdictOf } from './suggestions';
 import { useDq } from './store';
 import { Badge, ErrorCard, Loading } from './ui';
-import { applyEditsNow, autoSync } from './Rules';
+import { autoSync } from './Rules';
+import { SyncStatus } from './SyncStatus';
 import { makeMatcher } from './quarantineFilter';
 
 export function QuarantineView() {
@@ -17,7 +18,7 @@ export function QuarantineView() {
   const [lh, setLh] = useState('ALL');
   const [severity, setSeverity] = useState('ALL');
   const [rule, setRule] = useState('ALL');
-  const [pending, setPending] = useState<Record<string, string>>({}); // key -> status saved, waiting for sync
+  const [pending, setPending] = useState<Record<string, string>>({}); // key -> status just saved in this session
   const [msg, setMsg] = useState('');
   const [assigned, setAssigned] = useState<'ALL' | 'ME' | 'NONE' | string>('ALL');
   // assignments live in the config database (no Spark job): read once, then updated in place on every change
@@ -91,7 +92,9 @@ export function QuarantineView() {
   if (err) return <ErrorCard error={err} />;
 
   const rk = (q: QuarantineRow) => `${q.dataset_id}|${q.rule_id}|${q.record_key}`;
-  const statusOf = (q: QuarantineRow) => pending[rk(q)] ?? q.remediation_status;
+  // a status saved in the app shows at once (this session's clicks, then the saved changes not yet in dq_quarantine)
+  const waiting = (q: QuarantineRow) => pending[rk(q)] ?? d.statusPending[rk(q)];
+  const statusOf = (q: QuarantineRow) => waiting(q) ?? q.remediation_status;
   const all = rows ?? [];
   const sevOfRule = (ruleId: string) => d.rules.find((r) => r.rule_id === ruleId)?.severity ?? '';
   const sev = (q: QuarantineRow) => sevOfRule(q.rule_id);
@@ -116,10 +119,10 @@ export function QuarantineView() {
     try {
       await saveRemediation(q.dataset_id, q.rule_id, q.record_key, status, me || undefined);
       setPending((p) => ({ ...p, [rk(q)]: status }));
-      d.toast(`${q.record_key} → ${status} · applying…`);
+      d.toast(`${q.record_key || '(empty key)'} → ${status}.`);
       void logAudit('Quarantine', `Status set to ${status}`, `${q.dataset_id} / ${q.rule_id} / ${q.record_key}`,
         `was ${statusOf(q)}${remarks ? ` · remarks: ${remarks}` : ''}`, 'Saved', q.dataset_id);
-      autoSync(d.toast, d.reload);
+      autoSync(d.toast, d.reload);   // a quick reload of the saved changes; no notebook is started
     } catch (e) { d.toast(`Could not save: ${(e as Error).message}`); }
   };
   const assign = async (q: QuarantineRow, email: string) => {
@@ -202,7 +205,7 @@ export function QuarantineView() {
       <div className="toolbar qsummary">
         <span className="muted">{total.toLocaleString()} records in quarantine · {list.length.toLocaleString()} shown below · {fixed} marked fixed</span>
         <span style={{ flex: 1 }} />
-        <button className="btn sm" onClick={() => void applyEditsNow(d.toast, d.reload)}>Apply edits now</button>
+        <SyncStatus only="statuses" />
       </div>
       {msg && <div className="banner" role="status">{msg}</div>}
       {assignErr && <div className="banner" role="status">Assignments could not be read: {assignErr}</div>}
@@ -216,7 +219,7 @@ export function QuarantineView() {
               const preview = col ? `${col} = ${rec[col] == null ? 'null' : JSON.stringify(rec[col])}` : Object.entries(rec).slice(0, 3).map(([k, v]) => `${k}=${v}`).join(', ');
               return (
                 <tr key={`${rk(q)}#${i}`}>{/* a uniqueness rule quarantines every row of a duplicated key */}
-                  <td><Badge cls={st}>{st}</Badge>{pending[rk(q)] && <span className="muted" style={{ fontSize: 11 }}> pending sync</span>}</td>
+                  <td><Badge cls={st}>{st}</Badge>{waiting(q) && waiting(q) !== q.remediation_status && <div className="sync-note" title="Saved; the DQ tables get it at the next check run">waiting for sync</div>}</td>
                   <td className="mono nowrap"><b>{q.record_key}</b></td>
                   <td className="clip" title={q.dataset_id}>{q.dataset_id}</td>
                   <td className="reason"><b className="nowrap">{q.rule_id}</b><div className="muted cell2">{q.failure_reason}</div></td>

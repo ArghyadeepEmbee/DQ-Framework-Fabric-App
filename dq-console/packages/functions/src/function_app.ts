@@ -41,12 +41,23 @@ type SqlParam = [name: string, type: Parameters<Request['addParameter']>[1], val
 
 /** Runs one parameterised statement against the config database with the caller's SQL token. */
 async function sql(ctx: Ctx, text: string, params: SqlParam[] = []): Promise<SqlRow[]> {
+  return sqlOn(ctx, SQL_SERVER, SQL_DB, text, params);
+}
+/** Runs one parameterised statement on any Fabric SQL server (config database or a lakehouse SQL analytics endpoint). */
+async function sqlOn(ctx: Ctx, server: string, database: string, text: string, params: SqlParam[] = [], requestTimeout = 30000): Promise<SqlRow[]> {
   const conn = new Connection({
-    server: SQL_SERVER,
+    server,
     authentication: { type: 'azure-active-directory-access-token', options: { token: ctx.Tokens.Sql } },
-    options: { database: SQL_DB, encrypt: true, port: 1433, connectTimeout: 20000, requestTimeout: 30000 },
+    options: { database, encrypt: true, port: 1433, connectTimeout: 20000, requestTimeout },
   });
-  await new Promise<void>((ok, fail) => { conn.on('connect', (e) => (e ? fail(e) : ok())); conn.connect(); });
+  // a socket / login error is also emitted as an 'error' event: without a listener Node would stop the whole worker
+  let lastErr: Error | null = null;
+  conn.on('error', (e: Error) => { lastErr = e; console.warn(`sql connection error (${server}): ${e.message}`); });
+  await new Promise<void>((ok, fail) => {
+    conn.on('connect', (e) => (e ? fail(e) : ok()));
+    conn.on('end', () => fail(lastErr ?? new Error(`The connection to ${server} closed`)));
+    try { conn.connect(); } catch (e) { fail(e as Error); }
+  });
   try {
     return await new Promise<SqlRow[]>((ok, fail) => {
       const rows: SqlRow[] = [];
@@ -402,15 +413,369 @@ udf.func(
   async (area: string, action: string, target: string, details: string, outcome: string, datasetId: string, ctx: Ctx): Promise<{ ok: boolean; alert: string }> => {
     if (!AUDIT_AREAS.includes(area) || area === 'Alerts' || area === 'Governance') throw new Error(`area must be one of ${AUDIT_AREAS.filter((a) => a !== 'Alerts' && a !== 'Governance').join(', ')}`);
     if (!action.trim()) throw new Error('action is required');
-    const ok = await audit(ctx, area, action, target, details, outcome);
-    // rule changes and quarantine reviews/fixes/accepts alert the dataset's data owner and data engineers by e-mail
-    let alert = '';
-    if (ALERTED(area, action) && datasetId) {
-      const who = callerEmail(ctx);
-      alert = await sendAlert(ctx, await datasetContacts(ctx, datasetId), action, datasetId, `${action} · ${datasetId}`,
-        [['Dataset', datasetId], ['What', action], ['Item', target], ...(details ? [['Details', details] as [string, string]] : []), ['By', who], ['When (UTC)', new Date().toISOString().slice(0, 16).replace('T', ' ')]]);
+    return auditAndAlert(ctx, area, action, target, details, outcome, datasetId);
+  },
+  [],
+);
+
+/** Audit row + (for rule changes and quarantine reviews) the e-mail alert to the dataset's owner and engineers. */
+async function auditAndAlert(ctx: Ctx, area: string, action: string, target: string, details: string, outcome: string, datasetId: string): Promise<{ ok: boolean; alert: string }> {
+  const ok = await audit(ctx, area, action, target, details, outcome);
+  let alert = '';
+  if (ALERTED(area, action) && datasetId) {
+    const who = callerEmail(ctx);
+    alert = await sendAlert(ctx, await datasetContacts(ctx, datasetId), action, datasetId, `${action} · ${datasetId}`,
+      [['Dataset', datasetId], ['What', action], ['Item', target], ...(details ? [['Details', details] as [string, string]] : []), ['By', who], ['When (UTC)', new Date().toISOString().slice(0, 16).replace('T', ' ')]]);
+  }
+  return { ok, alert };
+}
+
+// ---------------------------------------------------------------- live configuration (no notebook in the edit path)
+// Datasets, rules and profiles are validated and written here, into dbo.cfg_* of the config database, and show in the app at
+// once. The DQ tables in lh_dq are brought up to date by sync_config() (nb_dq_lib) at the start and end of every check job.
+type LiveDataset = {
+  dataset_id: string; lakehouse: string; schema_name: string; table_name: string; layer: string; domain: string; primary_key: string;
+  owner_email: string; sla_hours: number; load_date_column: string; pii_columns: string; is_active: boolean; workspace_id: string; lakehouse_id: string;
+  onboarded_at: string; pending_sync: boolean;
+};
+type LiveRule = {
+  rule_id: string; dataset_id: string; column_name: string; dimension: string; check_type: string; params_json: string; threshold_pct: number;
+  severity: string; is_active: boolean; description: string; version: number; pending_sync: boolean;
+};
+const RULE_WEIGHT: Record<string, number> = { Critical: 3, Warning: 2, Info: 1 };
+const LAYERS = ['', 'Bronze', 'Silver', 'Gold', 'Reference'];
+const s = (v: unknown) => (v == null ? '' : String(v));
+const splitCols = (v: string) => v.split(',').map((x) => x.trim()).filter(Boolean);
+const bool = (v: unknown) => v === true || v === 1 || v === '1' || v === 'true';
+const isoUtc = (v: unknown) => (v instanceof Date ? v.toISOString().replace('Z', '').slice(0, 19).replace('T', ' ') : s(v));
+
+const JOB_WATCH = ['pl_dq_master', 'pl_dq_orchestrator', 'nb_dq_run_selected'];
+let jobCache: { at: number; running: string } = { at: 0, running: '' };
+/** Name of a check job that is running now ('' when none). Cached 20 seconds. */
+async function runningJob(ctx: Ctx): Promise<string> {
+  if (Date.now() - jobCache.at < 20000) return jobCache.running;
+  let running = '';
+  await Promise.all(JOB_WATCH.map(async (name) => {
+    try {
+      const t = await resolveTarget(ctx, name);
+      const r = await fabric(ctx, `/workspaces/${WORKSPACE_ID}/items/${t.id}/jobs/instances`);
+      if (!r.ok) return;
+      const list = ((await r.json()) as { value?: { status?: string }[] }).value ?? [];
+      if (list.some((j) => j.status === 'InProgress' || j.status === 'NotStarted')) running ||= name;
+    } catch { /* not readable: treated as not running */ }
+  }));
+  jobCache = { at: Date.now(), running };
+  return running;
+}
+
+/**
+ * The live configuration: datasets and rules (with whether each change still waits for the sync into the DQ tables),
+ * datasets whose delete waits for the sync, and the check job running now. seeded = false until the first sync filled it.
+ */
+udf.func(
+  'listConfig',
+  async (ctx: Ctx): Promise<{ seeded: boolean; datasets: LiveDataset[]; rules: LiveRule[]; deleting: string[]; jobRunning: string }> => {
+    const [ds, rules, purges, job] = await Promise.all([
+      sql(ctx, 'SELECT * FROM dbo.cfg_dataset'),
+      sql(ctx, 'SELECT rule_id, dataset_id, column_name, dimension, check_type, params_json, threshold_pct, severity, is_active, description, version, updated_at, synced_at FROM dbo.cfg_rule'),
+      sql(ctx, 'SELECT DISTINCT dataset_id FROM dbo.cfg_dataset_purge WHERE purged_at IS NULL'),
+      runningJob(ctx),
+    ]);
+    const pend = (r: SqlRow) => !r.synced_at || (r.updated_at instanceof Date && r.synced_at instanceof Date && r.synced_at < r.updated_at);
+    return {
+      seeded: ds.length > 0,
+      datasets: ds.map((r) => ({
+        dataset_id: s(r.dataset_id), lakehouse: s(r.lakehouse) || 'lh_dq', schema_name: s(r.schema_name) || 'dbo', table_name: s(r.table_name), layer: s(r.layer),
+        domain: s(r.domain), primary_key: s(r.primary_key), owner_email: s(r.owner_email), sla_hours: Number(r.sla_hours ?? 0), load_date_column: s(r.load_date_column),
+        pii_columns: s(r.pii_columns), is_active: bool(r.is_active), workspace_id: s(r.workspace_id), lakehouse_id: s(r.lakehouse_id), onboarded_at: isoUtc(r.onboarded_at),
+        pending_sync: pend(r),
+      })),
+      rules: rules.map((r) => ({
+        rule_id: s(r.rule_id), dataset_id: s(r.dataset_id), column_name: s(r.column_name), dimension: s(r.dimension), check_type: s(r.check_type),
+        params_json: s(r.params_json) || '{}', threshold_pct: Number(r.threshold_pct ?? 0), severity: s(r.severity), is_active: bool(r.is_active),
+        description: s(r.description), version: Number(r.version ?? 0), pending_sync: pend(r),
+      })).sort((a, b) => a.rule_id.localeCompare(b.rule_id)),
+      deleting: purges.map((r) => s(r.dataset_id)),
+      jobRunning: job,
+    };
+  },
+  [],
+);
+
+// lakehouse SQL analytics endpoints: column checks and profiles without starting Spark
+const endpointCache = new Map<string, { server: string; database: string }>();
+async function lakehouseEndpoint(ctx: Ctx, workspaceId: string, lakehouseId: string, lakehouseName: string): Promise<{ server: string; database: string }> {
+  const key = `${workspaceId}/${lakehouseId || lakehouseName}`;
+  const hit = endpointCache.get(key);
+  if (hit) return hit;
+  type LH = { id: string; displayName: string; properties?: { sqlEndpointProperties?: { connectionString?: string; provisioningStatus?: string } } };
+  let lh: LH | undefined;
+  if (lakehouseId) {
+    const r = await fabric(ctx, `/workspaces/${workspaceId}/lakehouses/${lakehouseId}`);
+    if (!r.ok) throw new Error(`The lakehouse could not be read (${await failText(r)})`);
+    lh = (await r.json()) as LH;
+  } else {
+    lh = (await fabricAll<LH>(ctx, `/workspaces/${workspaceId}/lakehouses`)).find((x) => x.displayName.toLowerCase() === lakehouseName.toLowerCase());
+    if (!lh) throw new Error(`Lakehouse ${lakehouseName} not found`);
+  }
+  const server = lh.properties?.sqlEndpointProperties?.connectionString;
+  if (!server) throw new Error(`Lakehouse ${lh.displayName} has no SQL analytics endpoint yet`);
+  const out = { server, database: lh.displayName };
+  endpointCache.set(key, out);
+  return out;
+}
+type ColMeta = { name: string; type: string; precision: number | null; scale: number | null };
+/** Columns of a lakehouse table as the SQL analytics endpoint sees them; null when the endpoint does not list the table (yet). */
+async function tableColumns(ctx: Ctx, ep: { server: string; database: string }, schema: string, table: string): Promise<ColMeta[] | null> {
+  const rows = await sqlOn(ctx, ep.server, ep.database, `SELECT COLUMN_NAME, DATA_TYPE, NUMERIC_PRECISION, NUMERIC_SCALE FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = @s AND TABLE_NAME = @t ORDER BY ORDINAL_POSITION`, [['s', TYPES.NVarChar, schema || 'dbo'], ['t', TYPES.NVarChar, table]], 60000);
+  return rows.length ? rows.map((r) => ({ name: s(r.COLUMN_NAME), type: s(r.DATA_TYPE).toLowerCase(), precision: r.NUMERIC_PRECISION == null ? null : Number(r.NUMERIC_PRECISION), scale: r.NUMERIC_SCALE == null ? null : Number(r.NUMERIC_SCALE) })) : null;
+}
+/** SQL endpoint type -> the Spark type name the app and the DQ engine use (string, int, decimal(12,2), timestamp, ...). */
+function sparkType(c: ColMeta): string {
+  const t = c.type;
+  if (['varchar', 'nvarchar', 'char', 'nchar', 'text', 'ntext', 'uniqueidentifier'].includes(t)) return 'string';
+  if (t === 'bit') return 'boolean';
+  if (t === 'float') return 'double';
+  if (t === 'real') return 'float';
+  if (t === 'decimal' || t === 'numeric') return `decimal(${c.precision ?? 38},${c.scale ?? 0})`;
+  if (t === 'datetime2' || t === 'datetime' || t === 'datetimeoffset' || t === 'smalldatetime') return 'timestamp';
+  if (['int', 'bigint', 'smallint', 'tinyint', 'date'].includes(t)) return t;
+  if (t === 'varbinary' || t === 'binary') return 'binary';
+  return t;
+}
+
+/** Validates and saves one rule (create or edit). New rules (rule_id NEW-...) get the next id of their dataset. */
+udf.func(
+  'saveRule',
+  async (ruleJson: string, action: string, ctx: Ctx): Promise<{ ok: boolean; ruleId: string; message: string }> => {
+    const r = JSON.parse(ruleJson) as Partial<LiveRule>;
+    const errs: string[] = [];
+    const datasetId = s(r.dataset_id).trim();
+    let ruleId = s(r.rule_id).trim();
+    if (!ruleId) errs.push('rule_id is required');
+    const ds = datasetId ? await sql(ctx, 'SELECT dataset_id FROM dbo.cfg_dataset WHERE dataset_id = @d', [['d', TYPES.NVarChar, datasetId]]) : [];
+    if (!ds.length) errs.push(`unknown dataset '${datasetId}'`);
+    const cat = await sql(ctx, 'SELECT check_type, dimension FROM dbo.cfg_check_catalogue');
+    const dimOf = new Map(cat.map((c) => [s(c.check_type), s(c.dimension)]));
+    if (cat.length && !dimOf.has(s(r.check_type))) errs.push(`unknown check type '${s(r.check_type)}'`);
+    if (!(s(r.severity) in RULE_WEIGHT)) errs.push(`severity '${s(r.severity)}' must be Critical, Warning or Info`);
+    const thr = Number(r.threshold_pct);
+    if (!Number.isFinite(thr) || thr < 0 || thr > 100) errs.push(`threshold ${s(r.threshold_pct)} must be between 0 and 100`);
+    let params = s(r.params_json).trim() || '{}';
+    try { const p = JSON.parse(params) as unknown; if (!p || typeof p !== 'object' || Array.isArray(p)) errs.push('parameters must be a JSON object'); else params = JSON.stringify(p); }
+    catch { errs.push('parameters are not valid JSON'); }
+    if (errs.length) {
+      await audit(ctx, 'Rules', `Rule not saved: ${action || 'edit'}`, ruleId || datasetId, errs.join('; '), 'Refused');
+      return { ok: false, ruleId, message: errs.join('; ') };
     }
-    return { ok, alert };
+    const isNew = ruleId.toUpperCase().startsWith('NEW-');
+    if (isNew) {
+      const all = (await sql(ctx, 'SELECT rule_id, dataset_id FROM dbo.cfg_rule')).map((x) => ({ id: s(x.rule_id), ds: s(x.dataset_id) }));
+      const own = all.filter((x) => x.ds === datasetId).map((x) => x.id).sort();
+      const prefix = own.length ? own[0].replace(/-\d+$/, '') : 'R-USR';
+      const nums = all.map((x) => x.id).filter((x) => x.startsWith(`${prefix}-`) && /^\d+$/.test(x.slice(prefix.length + 1))).map((x) => Number(x.slice(prefix.length + 1)));
+      ruleId = `${prefix}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`;
+    }
+    const by = callerEmail(ctx);
+    await sql(ctx, `MERGE dbo.cfg_rule AS t USING (SELECT @id AS rule_id) AS x ON t.rule_id = x.rule_id
+      WHEN MATCHED THEN UPDATE SET dataset_id = @ds, column_name = @col, dimension = @dim, check_type = @ct, params_json = @p, threshold_pct = @thr,
+        severity = @sev, weight = @w, is_active = @act, description = @desc, version = t.version + 1, modified_by = @by, updated_at = SYSUTCDATETIME()
+      WHEN NOT MATCHED THEN INSERT (rule_id, dataset_id, column_name, dimension, check_type, params_json, threshold_pct, severity, weight, is_active, description, version, modified_by)
+        VALUES (@id, @ds, @col, @dim, @ct, @p, @thr, @sev, @w, @act, @desc, 1, @by);`, [
+      ['id', TYPES.NVarChar, ruleId], ['ds', TYPES.NVarChar, datasetId], ['col', TYPES.NVarChar, s(r.column_name) || null],
+      ['dim', TYPES.NVarChar, s(r.dimension) || dimOf.get(s(r.check_type)) || null], ['ct', TYPES.NVarChar, s(r.check_type)], ['p', TYPES.NVarChar, params],
+      ['thr', TYPES.Float, thr], ['sev', TYPES.NVarChar, s(r.severity)], ['w', TYPES.Int, RULE_WEIGHT[s(r.severity)]], ['act', TYPES.Bit, bool(r.is_active)],
+      ['desc', TYPES.NVarChar, s(r.description) || null], ['by', TYPES.NVarChar, by]]);
+    const verb = action || (isNew ? 'Rule created' : 'Rule edited');
+    await auditAndAlert(ctx, 'Rules', verb, isNew ? `${ruleId} (new, ${datasetId})` : ruleId,
+      `${datasetId} · ${s(r.check_type)}${r.column_name ? ` on ${s(r.column_name)}` : ''} · ${s(r.severity)} · threshold ${thr}% · ${bool(r.is_active) ? 'active' : 'inactive'}`, 'Saved', datasetId);
+    return { ok: true, ruleId, message: `${ruleId} saved.` };
+  },
+  [],
+);
+
+/**
+ * Validates and saves a dataset (onboarding, edit, activate, retire). Columns are checked on the lakehouse's SQL analytics
+ * endpoint; when the endpoint does not list the table yet the dataset is saved and the note says so.
+ */
+udf.func(
+  'saveDataset',
+  async (datasetJson: string, action: string, ctx: Ctx): Promise<{ ok: boolean; message: string; note: string }> => {
+    const d = JSON.parse(datasetJson) as Partial<LiveDataset>;
+    const id = s(d.dataset_id).trim(); const table = s(d.table_name).trim(); const schema = s(d.schema_name).trim() || 'dbo';
+    const lakehouse = s(d.lakehouse).trim() || 'lh_dq'; const layer = s(d.layer);
+    const errs: string[] = [];
+    if (!id) errs.push('dataset_id is required');
+    if (!table) errs.push('table_name is required');
+    if (!LAYERS.includes(layer)) errs.push(`stage '${layer}' must be Bronze, Silver, Gold or Reference`);
+    const sla = d.sla_hours == null ? null : Number(d.sla_hours);
+    if (sla != null && !(sla > 0)) errs.push('SLA hours must be greater than 0');
+    const old = id ? (await sql(ctx, 'SELECT * FROM dbo.cfg_dataset WHERE dataset_id = @d', [['d', TYPES.NVarChar, id]]))[0] : undefined;
+    const wsId = s(d.workspace_id).trim() || s(old?.workspace_id) || (lakehouse.toLowerCase() === 'lh_dq' ? WORKSPACE_ID : '');
+    const lhId = s(d.lakehouse_id).trim() || s(old?.lakehouse_id);
+    if (bool(d.is_active) && !splitCols(s(d.primary_key)).length) errs.push('an active dataset needs a primary key column');
+    // columns are checked on the lakehouse SQL endpoint when it accepts the app's sign-in; otherwise the next check run
+    // checks them (the app only offers columns from the table's profile, so this is a safety net)
+    const note = '';
+    if (table && wsId && !errs.length) {
+      try {
+        const ep = await lakehouseEndpoint(ctx, wsId, lhId, lakehouse);
+        const cols = await tableColumns(ctx, ep, schema, table);
+        if (cols) {
+          const names = new Set(cols.map((c) => c.name));
+          for (const [label, v] of [['primary key', d.primary_key], ['PII', d.pii_columns], ['load date', d.load_date_column]] as const) {
+            const missing = splitCols(s(v)).filter((c) => !names.has(c));
+            if (missing.length) errs.push(`${label} column(s) not in the table: ${missing.join(', ')}`);
+          }
+        }
+      } catch (e) { console.warn(`saveDataset ${id}: columns not checked (${(e as Error).message})`); }
+    }
+    const verb = action || (old ? 'Dataset edited' : 'Dataset onboarded');
+    if (errs.length) {
+      await audit(ctx, 'Datasets', `Dataset not saved: ${verb}`, id || table, errs.join('; '), 'Refused');
+      return { ok: false, message: errs.join('; '), note: '' };
+    }
+    let wsName = s(old?.workspace_name);
+    if (wsId && (!wsName || s(old?.workspace_id) !== wsId)) {
+      const w = await fabric(ctx, `/workspaces/${wsId}`);
+      if (w.ok) wsName = s(((await w.json()) as { displayName?: string }).displayName);
+    }
+    const p = (v: unknown) => (s(v).trim() || null);
+    await sql(ctx, `MERGE dbo.cfg_dataset AS t USING (SELECT @id AS dataset_id) AS x ON t.dataset_id = x.dataset_id
+      WHEN MATCHED THEN UPDATE SET lakehouse = @lh, schema_name = @sc, table_name = @tb, layer = @ly, domain = @dm, primary_key = @pk, owner_email = @ow,
+        sla_hours = @sla, load_date_column = @ld, pii_columns = @pii, is_active = @act, workspace_id = @ws, lakehouse_id = @lhid, workspace_name = @wsn,
+        updated_by = @by, updated_at = SYSUTCDATETIME()
+      WHEN NOT MATCHED THEN INSERT (dataset_id, lakehouse, schema_name, table_name, layer, domain, primary_key, owner_email, sla_hours, load_date_column,
+        pii_columns, is_active, workspace_id, lakehouse_id, workspace_name, onboarded_at, updated_by)
+        VALUES (@id, @lh, @sc, @tb, @ly, @dm, @pk, @ow, @sla, @ld, @pii, @act, @ws, @lhid, @wsn, SYSUTCDATETIME(), @by);`, [
+      ['id', TYPES.NVarChar, id], ['lh', TYPES.NVarChar, lakehouse], ['sc', TYPES.NVarChar, schema], ['tb', TYPES.NVarChar, table], ['ly', TYPES.NVarChar, layer || null],
+      ['dm', TYPES.NVarChar, p(d.domain)], ['pk', TYPES.NVarChar, p(d.primary_key)], ['ow', TYPES.NVarChar, p(d.owner_email)], ['sla', TYPES.Int, sla ?? 24],
+      ['ld', TYPES.NVarChar, p(d.load_date_column)], ['pii', TYPES.NVarChar, p(d.pii_columns)], ['act', TYPES.Bit, bool(d.is_active)],
+      ['ws', TYPES.NVarChar, wsId || null], ['lhid', TYPES.NVarChar, lhId || null], ['wsn', TYPES.NVarChar, wsName || null], ['by', TYPES.NVarChar, callerEmail(ctx)]]);
+    await audit(ctx, 'Datasets', verb, id, `${lakehouse}.${schema}.${table} · ${layer || 'no stage'} · ${bool(d.is_active) ? 'active' : 'inactive'}`, 'Saved');
+    return { ok: true, message: `${id} saved.`, note };
+  },
+  [],
+);
+
+/**
+ * Deletes a dataset with its rules at once (the app no longer lists it). Its history in the DQ tables (runs, results,
+ * quarantine, profile) is removed by the next sync. Quarantine assignments and suggestions go now.
+ */
+udf.func(
+  'deleteDataset',
+  async (datasetId: string, ctx: Ctx): Promise<{ ok: boolean; message: string }> => {
+    const id = s(datasetId).trim();
+    const row = (await sql(ctx, 'SELECT dataset_id FROM dbo.cfg_dataset WHERE dataset_id = @d', [['d', TYPES.NVarChar, id]]))[0];
+    if (!row) return { ok: false, message: `${id} is not registered.` };
+    await sql(ctx, `SET XACT_ABORT ON; BEGIN TRAN;
+      DELETE FROM dbo.cfg_rule WHERE dataset_id = @d;
+      DELETE FROM dbo.cfg_dataset WHERE dataset_id = @d;
+      DELETE FROM dbo.cfg_profile WHERE dataset_id = @d;
+      DELETE FROM dbo.quarantine_assignment WHERE dataset_id = @d;
+      DELETE FROM dbo.quarantine_suggestion WHERE dataset_id = @d;
+      INSERT INTO dbo.cfg_dataset_purge (dataset_id, requested_by) VALUES (@d, @by);
+      COMMIT;`, [['d', TYPES.NVarChar, id], ['by', TYPES.NVarChar, callerEmail(ctx)]]);
+    await audit(ctx, 'Datasets', 'Dataset deleted', id, 'with its rules and history (runs, results, quarantine, profile)', 'Saved');
+    return { ok: true, message: `${id} deleted. Its history is removed from the DQ tables at the next check run.` };
+  },
+  [],
+);
+
+type ProfileCol = { column_name: string; data_type: string; row_count: number; null_pct: number; distinct_count: number; min_value: string; max_value: string; top_values: string; profiled_at: string };
+const qi = (n: string) => `[${n.replace(/]/g, ']]')}]`;
+/** Text of a value the way Spark casts it to string (dates yyyy-mm-dd, timestamps yyyy-mm-dd hh:mm:ss, booleans true/false). */
+function asText(c: ColMeta): string {
+  const col = qi(c.name);
+  if (c.type === 'bit') return `CASE WHEN ${col} = 1 THEN 'true' WHEN ${col} = 0 THEN 'false' END`;
+  if (c.type === 'date') return `CONVERT(NVARCHAR(400), ${col}, 23)`;
+  if (['datetime2', 'datetime', 'smalldatetime', 'datetimeoffset'].includes(c.type)) return `CONVERT(NVARCHAR(400), ${col}, 120)`;
+  return `CAST(${col} AS NVARCHAR(400))`;
+}
+const COMPARABLE = (c: ColMeta) => !['varbinary', 'binary', 'image', 'xml', 'geography', 'geometry'].includes(c.type);
+
+/**
+ * Profiles a lakehouse table on its SQL analytics endpoint (no Spark): rows, null %, distinct count, min, max and the top 5
+ * values of columns with at most 50 distinct values. Saved to dbo.cfg_profile (copied to dq_profile by the sync).
+ * ok = false with a message when the endpoint cannot profile it (the app then falls back to the profile notebook).
+ */
+udf.func(
+  'profileTable',
+  async (workspaceId: string, lakehouseId: string, lakehouseName: string, schemaName: string, tableName: string, datasetId: string, ctx: Ctx)
+    : Promise<{ ok: boolean; message: string; columns: ProfileCol[] }> => {
+    try { return await profileOnEndpoint(ctx, workspaceId, lakehouseId, lakehouseName, schemaName, tableName, datasetId); }
+    catch (e) { return { ok: false, message: (e as Error).message, columns: [] }; }
+  },
+  [],
+);
+async function profileOnEndpoint(ctx: Ctx, workspaceId: string, lakehouseId: string, lakehouseName: string, schemaName: string, tableName: string, datasetId: string)
+  : Promise<{ ok: boolean; message: string; columns: ProfileCol[] }> {
+    const ws = s(workspaceId) || WORKSPACE_ID; const schema = s(schemaName) || 'dbo'; const table = s(tableName);
+    if (!table || !s(datasetId)) throw new Error('table and dataset id are required');
+    let ep: { server: string; database: string };
+    let cols: ColMeta[] | null;
+    try {
+      ep = await lakehouseEndpoint(ctx, ws, s(lakehouseId), s(lakehouseName) || 'lh_dq');
+      cols = await tableColumns(ctx, ep, schema, table);
+    } catch (e) { return { ok: false, message: (e as Error).message, columns: [] }; }
+    if (!cols) return { ok: false, message: `The SQL endpoint does not list ${schema}.${table} yet`, columns: [] };
+    const from = `${qi(schema)}.${qi(table)}`;
+    const parts = ['COUNT_BIG(*) AS [__rows]', ...cols.flatMap((c, i) => [`SUM(CASE WHEN ${qi(c.name)} IS NULL THEN 1 ELSE 0 END) AS [n${i}]`,
+      ...(COMPARABLE(c) ? [`APPROX_COUNT_DISTINCT(${asText(c)}) AS [d${i}]`, `MIN(${asText(c)}) AS [lo${i}]`, `MAX(${asText(c)}) AS [hi${i}]`] : [])])];
+    let agg: SqlRow;
+    try { agg = (await sqlOn(ctx, ep.server, ep.database, `SELECT ${parts.join(', ')} FROM ${from}`, [], 180000))[0] ?? {}; }
+    catch (e) { return { ok: false, message: `Profile query failed: ${(e as Error).message}`, columns: [] }; }
+    const n = Number(agg.__rows ?? 0);
+    const distinct = new Map<number, number>(cols.map((_c, i) => [i, Number(agg[`d${i}`] ?? 0)]));
+    // key-like columns (>= 90% distinct) are counted exactly, so a unique column shows distinct = rows
+    const keyish = cols.map((_c, i) => i).filter((i) => n && COMPARABLE(cols![i]) && (distinct.get(i) ?? 0) >= 0.9 * n);
+    if (keyish.length) {
+      const ex = (await sqlOn(ctx, ep.server, ep.database, `SELECT ${keyish.map((i) => `COUNT(DISTINCT ${asText(cols![i])}) AS [x${i}]`).join(', ')} FROM ${from}`, [], 180000))[0] ?? {};
+      for (const i of keyish) distinct.set(i, Number(ex[`x${i}`] ?? distinct.get(i)));
+    }
+    const tops = new Map<number, [string, number][]>();
+    const small = cols.map((_c, i) => i).filter((i) => n && COMPARABLE(cols![i]) && (distinct.get(i) ?? 0) > 0 && (distinct.get(i) ?? 0) <= 50);
+    for (let k = 0; k < small.length; k += 20) {
+      const chunk = small.slice(k, k + 20);
+      const q = chunk.map((i) => `SELECT * FROM (SELECT TOP 5 ${i} AS k, ${asText(cols![i])} AS v, COUNT_BIG(*) AS c FROM ${from} GROUP BY ${asText(cols![i])} ORDER BY COUNT_BIG(*) DESC) x${i}`).join(' UNION ALL ');
+      for (const r of await sqlOn(ctx, ep.server, ep.database, q, [], 180000)) {
+        const i = Number(r.k); tops.set(i, [...(tops.get(i) ?? []), [r.v == null ? 'None' : s(r.v), Number(r.c)]]);
+      }
+    }
+    for (const [i, list] of tops) tops.set(i, list.sort((a, b) => b[1] - a[1]));
+    const now = new Date();
+    const out: ProfileCol[] = cols.map((c, i) => {
+      const nulls = Number(agg[`n${i}`] ?? 0);
+      return { column_name: c.name, data_type: sparkType(c), row_count: n, null_pct: n ? Math.round((nulls / n) * 10000) / 100 : 0, distinct_count: distinct.get(i) ?? 0,
+        min_value: s(agg[`lo${i}`]), max_value: s(agg[`hi${i}`]), top_values: JSON.stringify(tops.get(i) ?? []), profiled_at: isoUtc(now) };
+    });
+    // one INSERT for all columns (values as parameters)
+    const params: SqlParam[] = [['d', TYPES.NVarChar, s(datasetId)], ['at', TYPES.DateTime2, now]];
+    const values = out.map((c, i) => {
+      params.push([`c${i}`, TYPES.NVarChar, c.column_name], [`t${i}`, TYPES.NVarChar, c.data_type], [`r${i}`, TYPES.BigInt, n],
+        [`nc${i}`, TYPES.BigInt, Number(agg[`n${i}`] ?? 0)], [`np${i}`, TYPES.Float, c.null_pct], [`dc${i}`, TYPES.BigInt, c.distinct_count],
+        [`lo${i}`, TYPES.NVarChar, c.min_value || null], [`hi${i}`, TYPES.NVarChar, c.max_value || null], [`tv${i}`, TYPES.NVarChar, c.top_values]);
+      return `(@d, @c${i}, @t${i}, @r${i}, @nc${i}, @np${i}, @dc${i}, @lo${i}, @hi${i}, @tv${i}, @at)`;
+    });
+    for (let k = 0; k < values.length; k += 150) {
+      const idx = values.slice(k, k + 150);
+      const used = new Set(idx.join(' ').match(/@\w+/g) ?? []);
+      await sql(ctx, `INSERT INTO dbo.cfg_profile (dataset_id, column_name, data_type, row_count, null_count, null_pct, distinct_count, min_value, max_value, top_values, profiled_at)
+        VALUES ${idx.join(', ')}`, params.filter(([name]) => used.has(`@${name}`)));
+    }
+    return { ok: true, message: `${cols.length} columns, ${n.toLocaleString()} rows`, columns: out };
+}
+
+/** The latest profile of a dataset saved by profileTable ([] when there is none). */
+udf.func(
+  'latestProfile',
+  async (datasetId: string, ctx: Ctx): Promise<ProfileCol[]> => {
+    const rows = await sql(ctx, `SELECT column_name, data_type, row_count, null_pct, distinct_count, min_value, max_value, top_values, profiled_at, profile_id
+      FROM dbo.cfg_profile WHERE dataset_id = @d AND profiled_at = (SELECT MAX(profiled_at) FROM dbo.cfg_profile WHERE dataset_id = @d) ORDER BY profile_id`,
+    [['d', TYPES.NVarChar, s(datasetId)]]);
+    return rows.map((r) => ({ column_name: s(r.column_name), data_type: s(r.data_type), row_count: Number(r.row_count ?? 0), null_pct: Number(r.null_pct ?? 0),
+      distinct_count: Number(r.distinct_count ?? 0), min_value: s(r.min_value), max_value: s(r.max_value), top_values: s(r.top_values) || '[]', profiled_at: isoUtc(r.profiled_at) }));
   },
   [],
 );

@@ -82,6 +82,49 @@ CREATE TABLE dbo.gov_item_policy (
   allowed_types NVARCHAR(2000) NOT NULL,   -- comma-separated Fabric item types, e.g. Lakehouse,Notebook,DataPipeline
   updated_by NVARCHAR(256) NULL, updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME());
 GO
+-- Live configuration (v3): the app's functions write datasets, rules and profiles here and they show at once. The DQ tables
+-- in lh_dq (dq_dataset, dq_rule, dq_profile, history) are brought up to date by sync_config() in nb_dq_lib at the start and
+-- end of every check job. A row is waiting for that sync while synced_at is NULL or older than updated_at.
+IF OBJECT_ID('dbo.cfg_dataset') IS NULL
+CREATE TABLE dbo.cfg_dataset (
+  dataset_id NVARCHAR(200) NOT NULL PRIMARY KEY,
+  lakehouse NVARCHAR(256) NULL, schema_name NVARCHAR(128) NULL, table_name NVARCHAR(256) NOT NULL, layer NVARCHAR(20) NULL,
+  domain NVARCHAR(200) NULL, primary_key NVARCHAR(1000) NULL, owner_email NVARCHAR(256) NULL, sla_hours INT NULL,
+  load_date_column NVARCHAR(256) NULL, pii_columns NVARCHAR(2000) NULL, is_active BIT NOT NULL DEFAULT 0,
+  workspace_id NVARCHAR(36) NULL, lakehouse_id NVARCHAR(36) NULL, workspace_name NVARCHAR(256) NULL, onboarded_at DATETIME2 NULL,
+  updated_by NVARCHAR(256) NULL, updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), synced_at DATETIME2 NULL);
+GO
+IF OBJECT_ID('dbo.cfg_rule') IS NULL
+CREATE TABLE dbo.cfg_rule (
+  rule_id NVARCHAR(60) NOT NULL PRIMARY KEY,
+  dataset_id NVARCHAR(200) NOT NULL, column_name NVARCHAR(1000) NULL, dimension NVARCHAR(60) NULL, check_type NVARCHAR(80) NOT NULL,
+  params_json NVARCHAR(MAX) NULL, threshold_pct DECIMAL(5,2) NOT NULL, severity NVARCHAR(20) NOT NULL, weight INT NULL,
+  is_active BIT NOT NULL DEFAULT 1, description NVARCHAR(2000) NULL, version INT NOT NULL DEFAULT 1,
+  modified_by NVARCHAR(256) NULL, updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), synced_at DATETIME2 NULL);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_cfg_rule_dataset')
+CREATE INDEX ix_cfg_rule_dataset ON dbo.cfg_rule (dataset_id);
+GO
+-- check types the rules may use (copied from lh_dq.dq_check_catalogue by the sync)
+IF OBJECT_ID('dbo.cfg_check_catalogue') IS NULL
+CREATE TABLE dbo.cfg_check_catalogue (check_type NVARCHAR(80) NOT NULL PRIMARY KEY, dimension NVARCHAR(60) NULL);
+GO
+-- datasets deleted in the app: their history (runs, results, quarantine, profile, reporting rows) is removed by the next sync
+IF OBJECT_ID('dbo.cfg_dataset_purge') IS NULL
+CREATE TABLE dbo.cfg_dataset_purge (
+  purge_id INT IDENTITY PRIMARY KEY, dataset_id NVARCHAR(200) NOT NULL,
+  requested_by NVARCHAR(256) NULL, requested_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), purged_at DATETIME2 NULL);
+GO
+-- column profiles made by the app's profileTable function (SQL analytics endpoint); copied to lh_dq.dq_profile by the sync
+IF OBJECT_ID('dbo.cfg_profile') IS NULL
+CREATE TABLE dbo.cfg_profile (
+  profile_id BIGINT IDENTITY PRIMARY KEY, dataset_id NVARCHAR(200) NOT NULL, column_name NVARCHAR(256) NOT NULL, data_type NVARCHAR(100) NULL,
+  row_count BIGINT NULL, null_count BIGINT NULL, null_pct FLOAT NULL, distinct_count BIGINT NULL, min_value NVARCHAR(400) NULL,
+  max_value NVARCHAR(400) NULL, top_values NVARCHAR(MAX) NULL, profiled_at DATETIME2 NOT NULL, synced_at DATETIME2 NULL);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_cfg_profile_dataset')
+CREATE INDEX ix_cfg_profile_dataset ON dbo.cfg_profile (dataset_id, profiled_at);
+GO
 -- Previous-stage suggestions (v3), written by the DQ engine for the quarantined records of each run. Only the latest run
 -- of a dataset is kept (the quarantine page shows the latest run).
 IF OBJECT_ID('dbo.quarantine_suggestion') IS NULL

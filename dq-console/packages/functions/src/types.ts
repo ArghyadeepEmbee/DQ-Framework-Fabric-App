@@ -57,6 +57,30 @@ export type AppFunctionsSchema = {
     input: { area: string; action: string; target: string; details: string; outcome: string; datasetId: string };
     output: { ok: boolean; alert: string };
   };
+  listConfig: {
+    input: Record<string, never>;
+    output: { seeded: boolean; datasets: { dataset_id: string; lakehouse: string; schema_name: string; table_name: string; layer: string; domain: string; primary_key: string; owner_email: string; sla_hours: number; load_date_column: string; pii_columns: string; is_active: boolean; workspace_id: string; lakehouse_id: string; onboarded_at: string; pending_sync: boolean }[]; rules: { rule_id: string; dataset_id: string; column_name: string; dimension: string; check_type: string; params_json: string; threshold_pct: number; severity: string; is_active: boolean; description: string; version: number; pending_sync: boolean }[]; deleting: string[]; jobRunning: string };
+  };
+  saveRule: {
+    input: { ruleJson: string; action: string };
+    output: { ok: boolean; ruleId: string; message: string };
+  };
+  saveDataset: {
+    input: { datasetJson: string; action: string };
+    output: { ok: boolean; message: string; note: string };
+  };
+  deleteDataset: {
+    input: { datasetId: string };
+    output: { ok: boolean; message: string };
+  };
+  profileTable: {
+    input: { workspaceId: string; lakehouseId: string; lakehouseName: string; schemaName: string; tableName: string; datasetId: string };
+    output: { ok: boolean; message: string; columns: { column_name: string; data_type: string; row_count: number; null_pct: number; distinct_count: number; min_value: string; max_value: string; top_values: string; profiled_at: string }[] };
+  };
+  latestProfile: {
+    input: { datasetId: string };
+    output: { column_name: string; data_type: string; row_count: number; null_pct: number; distinct_count: number; min_value: string; max_value: string; top_values: string; profiled_at: string }[];
+  };
   getAppSettings: {
     input: Record<string, never>;
     output: { auditRetentionDays: number };
