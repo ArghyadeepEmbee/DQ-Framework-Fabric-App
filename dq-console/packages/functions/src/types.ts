@@ -193,4 +193,16 @@ export type AppFunctionsSchema = {
     input: { workspaceId: string; datasetId: string; ruleId: string; recordKey: string; assignee: string };
     output: { datasetId: string; ruleId: string; recordKey: string; assignedTo: string; assignedToName: string; assignedBy: string; assignedAt: string };
   };
+  listFixes: {
+    input: { datasetId: string };
+    output: { fixId: number; datasetId: string; ruleId: string; recordKey: string; column: string; op: string; newValue: string; oldValue: string; appliedValue: string; status: string; message: string; requestedBy: string; requestedAt: string; appliedAt: string }[];
+  };
+  saveFixes: {
+    input: { fixesJson: string };
+    output: { ok: boolean; queued: number; message: string };
+  };
+  changeFix: {
+    input: { fixId: number; action: string };
+    output: { ok: boolean; message: string };
+  };
 };

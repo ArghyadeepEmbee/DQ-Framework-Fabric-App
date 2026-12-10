@@ -4,6 +4,7 @@ import {
   saveDatasetEdit, saveRuleEdit, type Dataset, listAccessMembers, listDatasetSettings, saveDatasetSettings, type AccessMember, type DatasetSetting,
 } from './api';
 import { SyncStatus } from './SyncStatus';
+import { suggestRules, type Suggested } from './ruleSuggest';
 
 /** Picks a person who has a role in the dataset's workspace; an address saved earlier stays selectable even if it has no role now. */
 function PersonPick({ label, value, onChange, people, disabled }: { label: string; value: string; onChange: (v: string) => void; people?: AccessMember[]; disabled?: boolean }) {
@@ -647,8 +648,40 @@ function RulesStep({ prof, pk, pii, picks, setPicks, cards, setCards, stageLib, 
     );
   };
 
+  // rules the profile suggests: what each column's numbers say (keys, formats, allowed values, ranges, freshness, table size, schema)
+  const have = new Set(picks.map((a) => `${a.column}|${a.custom ? a.custom.check_type : stdById(a.std_rule_id)?.check_type ?? ''}`));
+  const suggestions = suggestRules(prof, { pk, slaHours, existing: have });
+  const recommended = suggestions.filter((s) => s.recommended);
+  const addSuggested = (list: Suggested[]) => {
+    let n = 1 + Math.max(0, ...picks.map((p) => Number(p.std_rule_id.match(/^CUSTOM-new-(\d+)$/)?.[1] ?? 0)));
+    const adds = list.map((s) => s.build(n++));
+    setPicks([...picks, ...adds]);
+    const order = prof.map((c) => c.column_name);
+    const fresh = [...new Set(adds.map((a) => a.column).filter((c) => c && !cards.includes(c)))];
+    if (fresh.length) setCards([...cards, ...fresh].sort((a, b) => order.indexOf(a) - order.indexOf(b)));
+  };
+
   return (
     <>
+      {suggestions.length > 0 && (
+        <details className="sugg-panel" open>
+          <summary><b>Suggested rules</b> <span className="muted">· {suggestions.length} from what the profile shows{recommended.length ? `, ${recommended.length} recommended` : ''}</span></summary>
+          <div className="sugg-actions">
+            {recommended.length > 0 && <button className="btn sm pri" onClick={() => addSuggested(recommended)}>Add the {recommended.length} recommended</button>}
+            <button className="btn sm" onClick={() => addSuggested(suggestions)}>Add all {suggestions.length}</button>
+            <span className="muted" style={{ fontSize: 12 }}>You can change or remove any rule afterwards.</span>
+          </div>
+          <div className="sugg-list">
+            {suggestions.map((s) => (
+              <div key={s.key} className="sugg-row">
+                <div><b>{s.title}</b> {s.recommended && <Badge cls="Info">recommended</Badge>} <Badge cls={s.build(0).severity}>{s.build(0).severity}</Badge>
+                  <div className="muted" style={{ fontSize: 12 }}>{s.column ? <span className="mono">{s.column}</span> : 'whole table'} · {s.why}</div></div>
+                <button className="btn sm" onClick={() => addSuggested([s])}>Add</button>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
       <div className="sub" style={{ marginBottom: 10 }}>
         Add the columns to check, then pick rules for each from the <b>{libraryStage(layer)}</b> standard library{libraryStage(layer) !== (layer || 'None') ? ` (stage ${stageLabel(layer)} uses Bronze)` : ''}.
         A rule can be used on several columns; each column gets its own rule so its quality is tracked separately.

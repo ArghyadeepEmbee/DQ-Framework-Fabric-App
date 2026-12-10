@@ -402,7 +402,12 @@ export type DataRoles = Awaited<ReturnType<typeof listDataAccessRoles>>;
 export const listDataAccessRoles = async (workspaceId: string, lakehouseId: string) => (await fns()).listDataAccessRoles.invoke({ workspaceId, lakehouseId });
 export const saveDataAccessRole = async (workspaceId: string, lakehouseId: string, originalName: string, name: string, paths: string[], memberIds: string[], remove: boolean) =>
   (await fns()).saveDataAccessRole.invoke({ workspaceId, lakehouseId, originalName, name, paths, memberIds, remove });
-export type Suggestion = Awaited<ReturnType<typeof listSuggestions>>[number];
+export type FixRow = Awaited<ReturnType<typeof listFixes>>[number];
+export const listFixes = async (datasetId = '') => (await fns()).listFixes.invoke({ datasetId });
+export type FixRequest = { datasetId: string; ruleId: string; recordKey: string; column: string; op: string; value?: string };
+export const saveFixes = async (fixes: FixRequest[]) => (await fns()).saveFixes.invoke({ fixesJson: JSON.stringify(fixes) });
+export const changeFix = async (fixId: number, action: 'cancel' | 'undo') => (await fns()).changeFix.invoke({ fixId, action });
+export const APPLY_FIXES = 'nb_dq_apply_fixes';export type Suggestion = Awaited<ReturnType<typeof listSuggestions>>[number];
 export const listSuggestions = async () => (await fns()).listSuggestions.invoke();
 export const listWorkspaces = async () => (await fns()).listWorkspaces.invoke();
 export const listLakehouses = async (workspaceId: string) => (await fns()).listLakehouses.invoke({ workspaceId });

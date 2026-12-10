@@ -6,6 +6,7 @@ import {
 import { auditCsv, filterAudit, mergeAudit, SYNC_USER } from './auditLog';
 import { useDq } from './store';
 import { Badge, ErrorCard, Loading } from './ui';
+import { OwnerDigestSettings } from './OwnerDigest';
 
 const DAYS = [1, 7, 30, 90, 365];
 const AREAS = ['Datasets', 'Rules', 'Run', 'Schedule', 'Quarantine', 'Settings', 'Alerts', 'Governance'];
@@ -128,7 +129,7 @@ function AuditSettings({ onChanged }: { onChanged: () => void }) {
 
   return (
     <>
-      <header><h2>Audit log settings</h2><button className="x" onClick={d.closeDrawer}>×</button></header>
+      <header><h2>Audit log and digest settings</h2><button className="x" onClick={d.closeDrawer}>×</button></header>
       <div className="body">
         {err && <ErrorCard error={`Could not read the settings: ${err}`} />}
         {!s && !err && <Loading what="settings" />}
@@ -162,6 +163,7 @@ function AuditSettings({ onChanged }: { onChanged: () => void }) {
           <button className="btn pri" disabled={!!busy || !/^\d\d:\d\d$/.test(time)}
             onClick={() => void act('Save schedule', async () => { const r = await saveDailySchedule(AUDIT_CLEANUP, time, schedOn); setSched(r); return `Cleanup scheduled daily at ${time}, ${schedOn ? 'on' : 'off'}.`; })}>
             {busy === 'Save schedule' ? 'Saving…' : 'Save schedule'}</button>
+          <OwnerDigestSettings />
         </>}
         {note && <div className="banner" role="status" style={{ marginTop: 14 }}>{note}</div>}
       </div>

@@ -132,7 +132,7 @@ export const pickKey = (stdId: string, column: string) => `${stdId}|${column}`;
 
 /** Engine check types a custom rule can use: on a column, or on the whole table. */
 export function customChecks(scope: 'column' | 'table'): string[] {
-  return Object.keys(CHECKS).filter((k) => (scope === 'table' ? !!CHECKS[k].nocol : !CHECKS[k].nocol || k === 'cross_column' || k === 'custom_sql'));
+  return Object.keys(CHECKS).filter((k) => k !== 'multi_table_sql').filter((k) => (scope === 'table' ? !!CHECKS[k].nocol : !CHECKS[k].nocol || k === 'cross_column' || k === 'custom_sql'));
 }
 
 /** dq_rule params of a custom pick (typed from the engine's parameter list), or what is missing. `{col}` = the card's column. */

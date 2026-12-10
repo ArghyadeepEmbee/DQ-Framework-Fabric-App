@@ -170,6 +170,35 @@ def t_anomaly(ctx, col, p):
 TABLE_CHECKS = {"row_count_min": t_row_count_min, "freshness": t_freshness, "volume_change": t_volume_change, "schema_drift": t_schema_drift,
                 "recon_count": t_recon_count, "recon_sum": t_recon_sum, "anomaly_zscore": t_anomaly}
 
+# ---------------------------------------------------------------- cross-table SQL check (written in the app)
+# params: {"tables": {"alias": "dataset_id", ...}, "sql": "SELECT ... FROM alias ..."}. The SQL returns the FAILING rows; each
+# alias is a view of that dataset (the rule's own dataset = the rows of this run). Pass rate = share of the dataset's rows not returned.
+MULTI_SQL = "multi_table_sql"
+EXTRA_CHECKS = {MULTI_SQL: "Business rule"}                 # check types that exist in the engine but not in the dq_check_catalogue table
+_SQL_WRITE = re.compile(r"\b(insert|update|delete|drop|alter|create|merge|truncate|grant|revoke|optimize|vacuum|refresh|msck|load|export)\b", re.I)
+def multi_sql_text(p):
+    """The single SELECT of a cross-table rule, or raises ValueError. String literals are not scanned."""
+    txt = (p.get("sql") or "").strip().rstrip(";").strip()
+    if not txt: raise ValueError("the rule has no SQL")
+    bare = re.sub(r"'(?:[^'\\]|\\.)*'", "''", txt)
+    if ";" in bare or not re.match(r"(?is)^\s*(select|with)\b", bare) or _SQL_WRITE.search(bare):
+        raise ValueError("only one read-only SELECT statement is allowed")
+    return txt
+def multi_sql_failures(p, ctx):
+    """Runs the rule's SELECT against views of the listed datasets; returns the DataFrame of failing rows."""
+    txt, tabs, views = multi_sql_text(p), p.get("tables") or {}, []
+    if not tabs: raise ValueError("no tables listed")
+    try:
+        for alias, ds_id in tabs.items():
+            if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", str(alias)): raise ValueError(f"table name '{alias}' must be letters, digits and _")
+            src = ctx["df"] if ds_id == ctx["ds"]["dataset_id"] else load_dataset_df(ds_id)
+            src.createOrReplaceTempView(alias); views.append(alias)
+        return spark.sql(txt).cache()                       # analysed now: the views are expanded into the plan
+    finally:
+        for v in views:
+            try: spark.catalog.dropTempView(v)
+            except Exception: pass
+
 # ---------------------------------------------------------------- scoring
 def rating_for(score, critical_failed):
     if critical_failed or score < 90: return "Poor"
@@ -328,6 +357,7 @@ def run_dq(dataset_id, pipeline_run_id="manual", load_filter="", as_of_ts=None):
                            .withColumn(f"__rm_{rid}", F.lit(True)))
                     base = base.join(ref, F.col(col) == F.col(f"__rk_{rid}"), "left")
                     flag_cols[rid] = F.col(col).isNotNull() & F.col(f"__rm_{rid}").isNull()
+                elif ct == MULTI_SQL: multi_sql_text(p)         # validated here, run in step 3b
                 elif ct not in TABLE_CHECKS: raise ValueError(f"unknown check_type '{ct}'")
             except Exception as e:
                 results[rid] = dict(r=r, checked=0, failed=0, pass_pct=0.0, metric=None, status="Error", keys="", err=str(e)[:500])
@@ -354,6 +384,30 @@ def run_dq(dataset_id, pipeline_run_id="manual", load_filter="", as_of_ts=None):
                 keys = ",".join(x[0] for x in q.select("record_key").limit(20).collect()); quarantine_dfs.append(q); q_by_rid[rid] = q
             results[rid] = dict(r=r, checked=total, failed=failed, pass_pct=pass_pct, metric=None,
                                 status="Pass" if pass_pct >= float(r["threshold_pct"]) else "Fail", keys=keys, err=None)
+        # ---- 3b. cross-table SQL rules: the SELECT returns the failing rows (quarantined like any row-level failure)
+        for r in rules:
+            rid = r["rule_id"]
+            if r["check_type"] != MULTI_SQL or rid in results: continue
+            try:
+                p = json.loads(r["params_json"] or "{}")
+                bad = multi_sql_failures(p, ctx); cols = bad.columns
+                failed = bad.count()
+                pass_pct = 100.0 if total == 0 else max(0.0, round((total - failed) / total * 100.0, 2))
+                keys = ""
+                if failed and r["severity"] != "Info":
+                    kc = [c for c in pk if c in cols]
+                    k = F.concat_ws("|", *[F.col(f"`{c}`").cast("string") for c in kc]) if kc else F.sha2(F.to_json(F.struct(*[F.col(f"`{c}`") for c in cols])), 256)
+                    mk = [(F.sha2(F.col(f"`{c}`").cast("string"), 256).alias(c) if c in pii else F.col(f"`{c}`")) for c in cols]
+                    q = (bad.limit(MAX_QUARANTINE_PER_RULE)
+                         .select(F.lit(run_id).alias("run_id"), F.lit(rid).alias("rule_id"), F.lit(dataset_id).alias("dataset_id"),
+                                 k.alias("record_key"), F.to_json(F.struct(*mk)).alias("record_json"),
+                                 F.lit(f"{r['description'] or 'Cross-table rule'}").alias("failure_reason"), F.lit("New").alias("remediation_status"),
+                                 F.lit(dt.datetime.now()).cast("timestamp").alias("quarantined_at"), F.lit(run_date).cast("date").alias("run_date")).cache())
+                    keys = ",".join(x[0] for x in q.select("record_key").limit(20).collect()); quarantine_dfs.append(q)
+                results[rid] = dict(r=r, checked=total, failed=failed, pass_pct=pass_pct, metric=None,
+                                    status="Pass" if pass_pct >= float(r["threshold_pct"]) else "Fail", keys=keys, err=None)
+            except Exception as e:
+                results[rid] = dict(r=r, checked=0, failed=0, pass_pct=0.0, metric=None, status="Error", keys="", err=str(e)[:500])
         # ---- 3. table-level checks
         for r in rules:
             rid = r["rule_id"]
@@ -528,6 +582,7 @@ def _sync_config(conn, verbose):
             _cfg_put(conn, "cfg_rule", "rule_id", CFG_RULE_COLS, rows, synced=True); seeded["rules"] = len(rows)
         if _cfg_table_ready(conn, "cfg_check_catalogue"):
             cat = [(r.check_type, r.dimension) for r in spark.table("dq_check_catalogue").select("check_type", "dimension").distinct().collect()]
+            cat += [(k, v) for k, v in EXTRA_CHECKS.items() if k not in {c[0] for c in cat}]
             cur = conn.cursor(); cur.execute("delete from dbo.cfg_check_catalogue")
             if cat: cur.executemany("insert into dbo.cfg_check_catalogue (check_type, dimension) values (?, ?)", cat)
         conn.commit()
@@ -544,7 +599,7 @@ def _sync_config(conn, verbose):
         say("config sync: nothing to apply")
         return {"applied": 0, "refused": 0, "superseded": 0, "seeded": seeded}
 
-    catalogue = {r.check_type: r.dimension for r in spark.table("dq_check_catalogue").collect()}
+    catalogue = {**EXTRA_CHECKS, **{r.check_type: r.dimension for r in spark.table("dq_check_catalogue").collect()}}
     existing_ds = {r.dataset_id: r.asDict() for r in spark.table("dq_dataset").collect()}
     dataset_ids = set(existing_ds) | (live_ids or set())
     _rules0 = spark.table("dq_rule").collect()

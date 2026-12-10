@@ -71,6 +71,8 @@ export const ICONS: Record<string, ReactNode> = {
   quarantine: ic(<><path d="M12 3l9 16H3z" /><path d="M12 10v4M12 17v.5" /></>),
   audit: ic(<><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 3.5V5h6V3.5" /><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4" /></>),
   governance: ic(<><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z" /><path d="M9 12.5l2 2 4-4.5" /></>),
+  custom: ic(<><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" /></>),
+  lineage: ic(<><circle cx="5" cy="6" r="2.5" /><circle cx="5" cy="18" r="2.5" /><circle cx="19" cy="12" r="2.5" /><path d="M7.5 6c5 0 4 6 9 6M7.5 18c5 0 4-6 9-6" /></>),
   plus: ic(<path d="M12 5v14M5 12h14" />, 2),
   play: <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5v14l12-7z" /></svg>,
   refresh: ic(<path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7" />, 2),

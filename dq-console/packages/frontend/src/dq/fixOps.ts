@@ -1,0 +1,30 @@
+// The fixes a user can queue on a quarantined record. These mirror what nb_dq_apply_fixes does in Spark, so the preview matches the result.
+export type FixOp = 'set' | 'upper' | 'lower' | 'title' | 'trim' | 'null';
+export const FIX_OPS: { op: FixOp; label: string; help: string }[] = [
+  { op: 'set', label: 'Set to a value', help: 'Replace the value with one you type.' },
+  { op: 'upper', label: 'UPPER CASE', help: 'For codes written in mixed case.' },
+  { op: 'lower', label: 'lower case', help: 'For e-mail addresses and similar.' },
+  { op: 'title', label: 'Title Case', help: 'For names: first letter of each word.' },
+  { op: 'trim', label: 'Trim spaces', help: 'Remove spaces at the start and end.' },
+  { op: 'null', label: 'Make it empty', help: 'Clear a wrong value (the column must allow empty).' },
+];
+
+/** The new value for a current value (null = empty), the way the notebook computes it. */
+export function applyOp(op: FixOp, current: unknown, value = ''): string | null {
+  const c = current === null || current === undefined ? null : String(current);
+  switch (op) {
+    case 'set': return value;
+    case 'null': return null;
+    case 'upper': return c === null ? null : c.toUpperCase();
+    case 'lower': return c === null ? null : c.toLowerCase();
+    case 'trim': return c === null ? null : c.trim();
+    case 'title': return c === null ? null : c.toLowerCase().replace(/(^|\s)(\S)/g, (_m, sp: string, ch: string) => sp + ch.toUpperCase());
+  }
+}
+
+/** One line describing a queued fix. */
+export function fixText(op: string, value: string): string {
+  return op === 'set' ? `set to "${value.length > 40 ? `${value.slice(0, 39)}…` : value}"` : FIX_OPS.find((x) => x.op === op)?.label.toLowerCase() ?? op;
+}
+
+export const shown = (v: string | null | undefined) => (v === null || v === undefined || v === '' ? '(empty)' : v.length > 60 ? `${v.slice(0, 59)}…` : v);

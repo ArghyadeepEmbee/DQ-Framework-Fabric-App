@@ -139,3 +139,20 @@ CREATE TABLE dbo.quarantine_suggestion (
 GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_quarantine_suggestion_key')
 CREATE INDEX ix_quarantine_suggestion_key ON dbo.quarantine_suggestion (dataset_id, rule_id, record_key);
+GO
+-- Fixes queued from the Quarantine page (v4): "set this column of this record to ...". nb_dq_apply_fixes writes them into the
+-- dataset's table (one record by its primary key), keeps the old value so a fix can be undone, and marks the row Applied / Failed.
+-- status: Pending -> Applied | Failed | Cancelled;  Applied -> Undo (requested) -> Undone | Failed
+IF OBJECT_ID('dbo.cfg_fix') IS NULL
+CREATE TABLE dbo.cfg_fix (
+  fix_id BIGINT IDENTITY PRIMARY KEY,
+  dataset_id NVARCHAR(200) NOT NULL, rule_id NVARCHAR(100) NULL, record_key NVARCHAR(400) NOT NULL, column_name NVARCHAR(256) NOT NULL,
+  op NVARCHAR(20) NOT NULL,                 -- set, upper, lower, title, trim, null
+  new_value NVARCHAR(MAX) NULL,             -- the value for op = set
+  old_value NVARCHAR(MAX) NULL, applied_value NVARCHAR(MAX) NULL,   -- filled by the notebook
+  status NVARCHAR(20) NOT NULL DEFAULT 'Pending', message NVARCHAR(1000) NULL,
+  requested_by NVARCHAR(256) NULL, requested_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), applied_at DATETIME2 NULL);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_cfg_fix_status')
+CREATE INDEX ix_cfg_fix_status ON dbo.cfg_fix (status, dataset_id);
+GO

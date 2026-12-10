@@ -29,6 +29,8 @@ const TARGETS: Record<string, { id: string; jobType: 'Pipeline' | 'RunNotebook';
   nb_dq_run_selected: { id: '', jobType: 'RunNotebook', params: ['dataset_ids', 'load_date', 'as_of_ts', 'pipeline_run_id'] },
   nb_dq_reporting: { id: '', jobType: 'RunNotebook', params: [] }, // rebuilds the score tables after app-started runs
   nb_dq_audit_cleanup: { id: '', jobType: 'RunNotebook', params: [] }, // deletes audit rows older than the retention setting
+  nb_dq_apply_fixes: { id: '', jobType: 'RunNotebook', params: ['dry_run'] }, // writes the fixes queued on the Quarantine page into the tables
+  nb_dq_owner_digest: { id: '', jobType: 'RunNotebook', params: ['force', 'dry_run'] }, // one e-mail per owner with what needs attention
 };
 
 type Ctx = RayfinContext<Record<string, never>, AudienceType.Fabric | AudienceType.Storage | AudienceType.Sql>;
@@ -200,6 +202,8 @@ udf.func(
     if (!instanceId) throw new Error('Fabric did not return a job instance id');
     // check runs are user actions worth auditing; the sync, reporting rebuild and profiling are housekeeping
     if (target === 'nb_dq_audit_cleanup') await audit(ctx, 'Settings', 'Audit log cleanup started', target, 'run now from the app', 'Started');
+    if (target === 'nb_dq_apply_fixes') await audit(ctx, 'Quarantine', given.dry_run === '1' ? 'Fix preview started' : 'Apply fixes started', target, given.dry_run === '1' ? 'dry run: nothing is written' : 'queued fixes are written into the tables', 'Started');
+    if (target === 'nb_dq_owner_digest') await audit(ctx, 'Alerts', given.dry_run === '1' ? 'Owner digest preview started' : 'Owner digest started', target, 'run now from the app', 'Started');
     if (target === 'nb_dq_run_selected' || target === 'nb_dq_engine' || t.jobType === 'Pipeline') {
       const what = given.dataset_ids || given.dataset_id || 'all active datasets';
       const extra = Object.entries(given).filter(([k, v]) => v && !['dataset_ids', 'dataset_id', 'pipeline_run_id'].includes(k)).map(([k, v]) => `${k}=${v}`).join(', ');
@@ -236,9 +240,9 @@ udf.func(
 // Items whose Fabric schedule the console may read and switch on/off. For pl_dq_orchestrator only `enabled` is ever
 // changed (the repeat, times, time zone and dates are sent back exactly as Fabric returned them); the audit cleanup
 // notebook's daily time can also be set from the app (saveDailySchedule).
-const SCHEDULABLE = ['pl_dq_orchestrator', 'nb_dq_audit_cleanup'];
-const TIME_SETTABLE = ['nb_dq_audit_cleanup'];
-const SCHEDULE_LABEL: Record<string, string> = { pl_dq_orchestrator: 'Scheduled run', nb_dq_audit_cleanup: 'Scheduled audit log cleanup' };
+const SCHEDULABLE = ['pl_dq_orchestrator', 'nb_dq_audit_cleanup', 'nb_dq_owner_digest'];
+const TIME_SETTABLE = ['nb_dq_audit_cleanup', 'nb_dq_owner_digest'];
+const SCHEDULE_LABEL: Record<string, string> = { pl_dq_orchestrator: 'Scheduled run', nb_dq_audit_cleanup: 'Scheduled audit log cleanup', nb_dq_owner_digest: 'Scheduled owner digest' };
 type FabricSchedule = {
   id: string;
   enabled: boolean;
@@ -545,6 +549,36 @@ function sparkType(c: ColMeta): string {
   return t;
 }
 
+/**
+ * A cross-table SQL rule ({"tables": {"alias": "dataset_id"}, "sql": "SELECT ..."}): one read-only SELECT over the listed datasets,
+ * each used under its alias. Returns what is wrong (empty = fine). The engine checks the same things again when it runs.
+ */
+async function multiSqlProblems(ctx: Ctx, paramsJson: string, datasetId: string): Promise<string[]> {
+  const errs: string[] = [];
+  const p = JSON.parse(paramsJson) as { tables?: Record<string, unknown>; sql?: unknown };
+  const sqlText = s(p.sql).trim().replace(/;\s*$/, '');
+  const tables = p.tables && typeof p.tables === 'object' && !Array.isArray(p.tables) ? p.tables : {};
+  const aliases = Object.keys(tables);
+  if (!sqlText) errs.push('write the SQL that returns the failing rows');
+  if (aliases.length < 2) errs.push('a cross-table rule needs two or more tables');
+  if (aliases.length > 6) errs.push('at most 6 tables');
+  const bare = sqlText.replace(/'(?:[^'\\]|\\.)*'/g, "''");
+  if (sqlText && (bare.includes(';') || !/^\s*(select|with)\b/i.test(bare) || /\b(insert|update|delete|drop|alter|create|merge|truncate|grant|revoke|optimize|vacuum|refresh|msck|load|export)\b/i.test(bare)))
+    errs.push('only one read-only SELECT statement is allowed');
+  const ids = new Set<string>();
+  for (const a of aliases) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(a)) errs.push(`table name '${a}' must be letters, digits and _`);
+    ids.add(s(tables[a]));
+    if (sqlText && !new RegExp(`\\b${a}\\b`, 'i').test(bare)) errs.push(`the SQL does not use table '${a}'`);
+  }
+  if (!ids.has(datasetId)) errs.push('the rule\'s own dataset must be one of the tables');
+  if (ids.size > 0) {
+    const known = (await sql(ctx, 'SELECT dataset_id FROM dbo.cfg_dataset')).map((x) => s(x.dataset_id));
+    for (const id of ids) if (!known.includes(id)) errs.push(`unknown dataset '${id}'`);
+  }
+  return errs;
+}
+
 /** Validates and saves one rule (create or edit). New rules (rule_id NEW-...) get the next id of their dataset. */
 udf.func(
   'saveRule',
@@ -565,6 +599,7 @@ udf.func(
     let params = s(r.params_json).trim() || '{}';
     try { const p = JSON.parse(params) as unknown; if (!p || typeof p !== 'object' || Array.isArray(p)) errs.push('parameters must be a JSON object'); else params = JSON.stringify(p); }
     catch { errs.push('parameters are not valid JSON'); }
+    if (s(r.check_type) === 'multi_table_sql' && !errs.length) errs.push(...(await multiSqlProblems(ctx, params, datasetId)));
     if (errs.length) {
       await audit(ctx, 'Rules', `Rule not saved: ${action || 'edit'}`, ruleId || datasetId, errs.join('; '), 'Refused');
       return { ok: false, ruleId, message: errs.join('; ') };
@@ -1592,6 +1627,81 @@ udf.func(
           ['Next step', 'Open the Quarantine tab, filter "Assigned to me", then review, mark fixed or accept it.']]);
     }
     return { datasetId, ruleId, recordKey, assignedTo: who, assignedToName: name, assignedBy: by, assignedAt: new Date().toISOString() };
+  },
+  [],
+);
+
+// ---------------------------------------------------------------- fixes queued from the Quarantine page (dbo.cfg_fix)
+// The app only queues a fix and shows its state; nb_dq_apply_fixes writes it into the dataset's table (by primary key) and keeps the
+// old value, so the fix can be undone. Nothing here touches the lakehouse.
+type FixRow = { fixId: number; datasetId: string; ruleId: string; recordKey: string; column: string; op: string; newValue: string; oldValue: string;
+  appliedValue: string; status: string; message: string; requestedBy: string; requestedAt: string; appliedAt: string };
+const FIX_OPS = ['set', 'upper', 'lower', 'title', 'trim', 'null'];
+
+/** Fixes of one dataset (or all), newest first, at most 500. */
+udf.func(
+  'listFixes',
+  async (datasetId: string, ctx: Ctx): Promise<FixRow[]> => {
+    const rows = await sql(ctx, `SELECT TOP 500 fix_id, dataset_id, rule_id, record_key, column_name, op, new_value, old_value, applied_value, status, message, requested_by, requested_at, applied_at
+      FROM dbo.cfg_fix ${datasetId ? 'WHERE dataset_id = @d' : ''} ORDER BY fix_id DESC`, datasetId ? [['d', TYPES.NVarChar, datasetId]] : []);
+    return rows.map((r) => ({ fixId: Number(r.fix_id), datasetId: s(r.dataset_id), ruleId: s(r.rule_id), recordKey: s(r.record_key), column: s(r.column_name), op: s(r.op),
+      newValue: s(r.new_value), oldValue: s(r.old_value), appliedValue: s(r.applied_value), status: s(r.status), message: s(r.message), requestedBy: s(r.requested_by),
+      requestedAt: iso(r.requested_at), appliedAt: iso(r.applied_at) }));
+  },
+  [],
+);
+
+/**
+ * Queues fixes: [{datasetId, ruleId, recordKey, column, op, value}]. A second fix for the same record and column replaces the one
+ * still waiting. The primary key column cannot be changed (it identifies the record). Returns how many were queued.
+ */
+udf.func(
+  'saveFixes',
+  async (fixesJson: string, ctx: Ctx): Promise<{ ok: boolean; queued: number; message: string }> => {
+    const list = JSON.parse(fixesJson) as { datasetId: string; ruleId: string; recordKey: string; column: string; op: string; value?: string }[];
+    if (!Array.isArray(list) || !list.length) return { ok: false, queued: 0, message: 'nothing to queue' };
+    if (list.length > 200) return { ok: false, queued: 0, message: 'at most 200 fixes at a time' };
+    const dsRows = await sql(ctx, 'SELECT dataset_id, primary_key FROM dbo.cfg_dataset');
+    const pkOf = new Map(dsRows.map((r) => [s(r.dataset_id), splitCols(s(r.primary_key))]));
+    const errs: string[] = [];
+    for (const f of list) {
+      if (!pkOf.has(f.datasetId)) errs.push(`unknown dataset '${f.datasetId}'`);
+      else if (!pkOf.get(f.datasetId)!.length) errs.push(`${f.datasetId} has no primary key, so a record cannot be located`);
+      if (!s(f.recordKey).trim()) errs.push('a record with an empty key cannot be fixed here');
+      if (!s(f.column).trim()) errs.push('choose the column to fix');
+      else if (pkOf.get(f.datasetId)?.includes(f.column)) errs.push(`${f.column} is the primary key and cannot be changed`);
+      if (!FIX_OPS.includes(f.op)) errs.push(`unknown fix '${f.op}'`);
+      if (f.op === 'set' && (f.value == null || s(f.value).length > 2000)) errs.push('enter the new value (up to 2,000 characters)');
+    }
+    if (errs.length) { await audit(ctx, 'Quarantine', 'Fix not queued', list[0]?.datasetId ?? '', [...new Set(errs)].join('; '), 'Refused'); return { ok: false, queued: 0, message: [...new Set(errs)].join('; ') }; }
+    const by = callerEmail(ctx);
+    for (const f of list) {
+      await sql(ctx, `UPDATE dbo.cfg_fix SET status = 'Cancelled', message = 'Replaced by a newer fix' WHERE dataset_id = @d AND record_key = @k AND column_name = @c AND status = 'Pending'`,
+        [['d', TYPES.NVarChar, f.datasetId], ['k', TYPES.NVarChar, f.recordKey], ['c', TYPES.NVarChar, f.column]]);
+      await sql(ctx, `INSERT INTO dbo.cfg_fix (dataset_id, rule_id, record_key, column_name, op, new_value, requested_by) VALUES (@d, @r, @k, @c, @o, @v, @by)`,
+        [['d', TYPES.NVarChar, f.datasetId], ['r', TYPES.NVarChar, f.ruleId || null], ['k', TYPES.NVarChar, f.recordKey], ['c', TYPES.NVarChar, f.column],
+          ['o', TYPES.NVarChar, f.op], ['v', TYPES.NVarChar, f.op === 'set' ? s(f.value) : null], ['by', TYPES.NVarChar, by]]);
+    }
+    const ds = [...new Set(list.map((f) => f.datasetId))];
+    await audit(ctx, 'Quarantine', `Fix queued (${list.length})`, ds.join(', '),
+      list.slice(0, 5).map((f) => `${f.recordKey}: ${f.column} ${f.op === 'set' ? `→ "${s(f.value).slice(0, 40)}"` : f.op}`).join(' · ') + (list.length > 5 ? ` · +${list.length - 5} more` : ''), 'Queued');
+    return { ok: true, queued: list.length, message: `${list.length} fix${list.length === 1 ? '' : 'es'} queued; they are written to the table when you press Apply fixes.` };
+  },
+  [],
+);
+
+/** Cancels a fix that is still waiting, or asks for an applied fix to be undone (the notebook restores the old value). */
+udf.func(
+  'changeFix',
+  async (fixId: number, action: string, ctx: Ctx): Promise<{ ok: boolean; message: string }> => {
+    const row = (await sql(ctx, 'SELECT dataset_id, record_key, column_name, status FROM dbo.cfg_fix WHERE fix_id = @i', [['i', TYPES.Int, fixId]]))[0];
+    if (!row) return { ok: false, message: 'fix not found' };
+    const st = s(row.status);
+    const to = action === 'cancel' && st === 'Pending' ? 'Cancelled' : action === 'undo' && st === 'Applied' ? 'Undo' : '';
+    if (!to) return { ok: false, message: `a fix that is ${st} cannot be ${action === 'cancel' ? 'cancelled' : 'undone'}` };
+    await sql(ctx, 'UPDATE dbo.cfg_fix SET status = @t WHERE fix_id = @i', [['t', TYPES.NVarChar, to], ['i', TYPES.Int, fixId]]);
+    await audit(ctx, 'Quarantine', to === 'Cancelled' ? 'Fix cancelled' : 'Fix undo requested', s(row.dataset_id), `${s(row.record_key)} · ${s(row.column_name)}`, 'Saved');
+    return { ok: true, message: to === 'Cancelled' ? 'Fix cancelled.' : 'Undo queued; press Apply fixes to restore the old value.' };
   },
   [],
 );

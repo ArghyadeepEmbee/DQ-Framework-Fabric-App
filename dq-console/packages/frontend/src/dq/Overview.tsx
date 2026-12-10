@@ -3,6 +3,7 @@ import { loadQuarantineCounts, loadResults, loadRuleResults, type Dataset, type 
 import { ErrorCard, Loading, Badge, StatusBadge, TABLE_TYPES, fmt, scoreColor, ago } from './ui';
 import { useDq, weightOf } from './store';
 import { dayOf, groupRuns, lastRuns, ms, runAsOf, when } from './runGroups';
+import { AnomalyCard } from './ScoreTrend';
 
 const DIMS = ['Completeness', 'Uniqueness', 'Validity', 'Referential integrity', 'Consistency', 'Timeliness', 'Volume', 'Schema', 'Business rule', 'Reconciliation'];
 const STAGE_ORDER = ['Bronze', 'Silver', 'Gold', 'Reference', 'None'];
@@ -291,6 +292,8 @@ export function Overview({ onOpenResults, onOpenRule }: { onOpenResults: (id: st
         </div>
         <TrendChart points={overallPts} height={170} label={`${ruleOk ? `${ruleOk} pass %` : 'Average DQ score'} of the selection, last ${LAST_N} runs`} />
       </div>
+
+      <div style={{ marginTop: 16 }}><AnomalyCard onOpen={onOpenResults} ids={views.map((v) => v.ds.dataset_id)} /></div>
 
       <h3 style={{ margin: '22px 0 10px', fontSize: 15 }}>Datasets <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>· {shownAt} · click a dataset for its results</span></h3>
       {!views.length ? <div className="card empty">No active datasets match these filters.</div>

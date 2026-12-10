@@ -14,8 +14,10 @@ import { QuarantineView } from './Quarantine';
 import { RunView } from './Run';
 import { AuditView } from './Audit';
 import { GovernanceView } from './Governance';
+import { CustomChecksView } from './CustomChecks';
+import { LineageView } from './Lineage';
 
-const VIEWS: [string, string][] = [['overview', 'Overview'], ['datasets', 'Datasets'], ['rules', 'Rules'], ['run', 'Run & schedule'], ['results', 'Results'], ['quarantine', 'Quarantine'], ['audit', 'Audit log'], ['governance', 'Governance']];
+const VIEWS: [string, string][] = [['overview', 'Overview'], ['datasets', 'Datasets'], ['rules', 'Rules'], ['custom', 'Custom checks'], ['lineage', 'Lineage'], ['run', 'Run & schedule'], ['results', 'Results'], ['quarantine', 'Quarantine'], ['audit', 'Audit log'], ['governance', 'Governance']];
 
 export const act = (name: string, detail?: unknown) => window.dispatchEvent(new CustomEvent('dq-act', { detail: { name, detail } }));
 
@@ -70,6 +72,10 @@ export function DqApp() {
     rules: <>
       <button className="btn pri" onClick={() => act('newrule')}>{ICONS.plus} New rule</button>
       <button className="btn" onClick={() => act('runall')}>{ICONS.play} Run all checks</button></>,
+    custom: <>
+      <button className="btn pri" onClick={() => act('newcustom')}>{ICONS.plus} New custom check</button>
+      <button className="btn" onClick={() => act('runall')}>{ICONS.play} Run all checks</button></>,
+    lineage: <button className="btn" onClick={() => act('runall')}>{ICONS.play} Run all checks</button>,
     run: null, // the two run buttons live on the page itself
     results: <>
       <button className="btn pri" onClick={() => act('rundsres')}>{ICONS.play} Re-run this dataset</button>
@@ -107,6 +113,8 @@ export function DqApp() {
             {view === 'overview' && <Overview onOpenResults={openResults} onOpenRule={openRule} />}
             {view === 'datasets' && <DatasetsView onOpenResults={openResults} />}
             {view === 'rules' && <RulesView dsFilter={rulesDs} setDsFilter={setRulesDs} />}
+            {view === 'custom' && <CustomChecksView />}
+            {view === 'lineage' && <LineageView onOpenResults={openResults} />}
             {view === 'run' && <RunView />}
             {view === 'results' && <ResultsView dsId={resultsDs} setDsId={setResultsDs} selRule={selRule} setSelRule={setSelRule} onOpenQuarantine={() => go('quarantine')} />}
             {view === 'quarantine' && <QuarantineView />}

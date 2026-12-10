@@ -9,6 +9,7 @@ import { Badge, ErrorCard, Loading } from './ui';
 import { autoSync } from './Rules';
 import { SyncStatus } from './SyncStatus';
 import { makeMatcher } from './quarantineFilter';
+import { FixDrawer, FixesCard, useFixes } from './QuarantineFix';
 
 export function QuarantineView() {
   const d = useDq();
@@ -30,6 +31,8 @@ export function QuarantineView() {
   // previous-stage suggestions, written by the DQ engine for the latest run of each dataset
   const [suggestions, setSuggestions] = useState<Record<string, Suggestion> | null>(null);
   const [accepting, setAccepting] = useState<QuarantineRow | null>(null);
+  const { fixes, reload: reloadFixes } = useFixes();
+  const [sel, setSel] = useState<string[]>([]);   // selected record keys (dataset|rule|key) for a fix of several records
 
   useEffect(() => {
     let live = true;
@@ -151,6 +154,10 @@ export function QuarantineView() {
       </select>
     );
   };
+  const openFix = (qs: QuarantineRow[]) => d.openDrawer(<FixDrawer records={qs} suggestions={suggestions} onQueued={() => { setSel([]); reloadFixes(); }} />);
+  const fixOf = (q: QuarantineRow) => (fixes ?? []).find((f) => f.datasetId === q.dataset_id && f.recordKey === q.record_key && (f.status === 'Pending' || f.status === 'Undo'));
+  const selected = list.filter((q) => sel.includes(rk(q)));
+  const allShown = list.length > 0 && list.every((q) => sel.includes(rk(q)));
   const openSuggestion = (q: QuarantineRow, s: Suggestion) => {
     const v = verdictOf(s.verdict);
     d.openDrawer(<>
@@ -207,10 +214,12 @@ export function QuarantineView() {
         <span style={{ flex: 1 }} />
         <SyncStatus only="statuses" />
       </div>
+      <FixesCard fixes={fixes} onChange={reloadFixes} />
+      {selected.length > 0 && <div className="banner" role="status">{selected.length} record{selected.length === 1 ? '' : 's'} selected · <button className="btn sm pri" onClick={() => openFix(selected)}>Fix selected…</button> <button className="link" onClick={() => setSel([])}>clear</button></div>}
       {msg && <div className="banner" role="status">{msg}</div>}
       {assignErr && <div className="banner" role="status">Assignments could not be read: {assignErr}</div>}
       <div className="card qtable" style={{ padding: 0 }}>
-        <table><thead><tr><th>Status</th><th>Record key</th><th>Dataset</th><th>Rule / reason</th><th>Severity</th><th>Record</th>
+        <table><thead><tr><th><input type="checkbox" aria-label="Select all shown" checked={allShown} onChange={(e) => setSel(e.target.checked ? list.map(rk) : [])} /></th><th>Status</th><th>Record key</th><th>Dataset</th><th>Rule / reason</th><th>Severity</th><th>Record</th>
           <th title="The engine compares the record with the dataset's previous stage">Suggestion</th><th>Assigned to</th><th>Actions</th></tr></thead>
           <tbody>
             {list.map((q, i) => {
@@ -219,6 +228,7 @@ export function QuarantineView() {
               const preview = col ? `${col} = ${rec[col] == null ? 'null' : JSON.stringify(rec[col])}` : Object.entries(rec).slice(0, 3).map(([k, v]) => `${k}=${v}`).join(', ');
               return (
                 <tr key={`${rk(q)}#${i}`}>{/* a uniqueness rule quarantines every row of a duplicated key */}
+                  <td><input type="checkbox" aria-label={`Select ${q.record_key}`} checked={sel.includes(rk(q))} onChange={(e) => setSel(e.target.checked ? [...sel, rk(q)] : sel.filter((x) => x !== rk(q)))} /></td>
                   <td><Badge cls={st}>{st}</Badge>{waiting(q) && waiting(q) !== q.remediation_status && <div className="sync-note" title="Saved; the DQ tables get it at the next check run">waiting for sync</div>}</td>
                   <td className="mono nowrap"><b>{q.record_key}</b></td>
                   <td className="clip" title={q.dataset_id}>{q.dataset_id}</td>
@@ -235,6 +245,7 @@ export function QuarantineView() {
                   })()}</td>
                   <td>{assignCell(q)}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
+                    {(st === 'New' || st === 'In review') && (fixOf(q) ? <Badge cls="In review">fix queued</Badge> : <button className="btn sm" onClick={() => openFix([q])}>Fix…</button>)}{' '}
                     {st === 'New' || st === 'In review'
                       ? <><button className="btn sm" onClick={() => void setStatus(q, 'Fixed')}>Mark fixed</button> {st === 'New' && <button className="btn sm" onClick={() => void setStatus(q, 'In review')}>In review</button>} <button className="btn sm" onClick={() => setAccepting(q)}>Accept</button></>
                       : <button className="btn sm" onClick={() => void setStatus(q, 'New')}>Undo</button>}
@@ -242,7 +253,7 @@ export function QuarantineView() {
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={9} className="empty">No quarantined records for this filter.</td></tr>}
+            {!list.length && <tr><td colSpan={10} className="empty">No quarantined records for this filter.</td></tr>}
           </tbody></table>
       </div>
       {accepting && <AcceptDialog q={accepting} onClose={() => setAccepting(null)}

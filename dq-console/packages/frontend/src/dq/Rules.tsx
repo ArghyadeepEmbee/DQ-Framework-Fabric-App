@@ -6,6 +6,7 @@ import { useDq } from './store';
 import { Badge, ErrorCard, Loading, TABLE_TYPES } from './ui';
 import { useEffect } from 'react';
 import { act } from './DqApp';
+import { CustomCheckForm } from './CustomChecks';
 
 /**
  * Saves now apply at once (Functions write the live configuration), so "applying" is just a quick reload of the app's data.
@@ -29,7 +30,8 @@ export function RulesView({ dsFilter, setDsFilter }: { dsFilter: string; setDsFi
   const eff = (r: Rule) => pend[r.rule_id] ?? r.is_active;
   const list = d.rules.filter((r) => dsFilter === 'ALL' || r.dataset_id === dsFilter);
 
-  const openForm = (r?: Rule) => d.openDrawer(<RuleForm initial={r} defaultDataset={dsFilter !== 'ALL' ? dsFilter : d.datasets[0]?.dataset_id ?? ''} />);
+  const openForm = (r?: Rule) => d.openDrawer(r?.check_type === 'multi_table_sql' ? <CustomCheckForm initial={r} />
+    : <RuleForm initial={r} defaultDataset={dsFilter !== 'ALL' ? dsFilter : d.datasets[0]?.dataset_id ?? ''} />);
 
   useEffect(() => {
     const h = (ev: Event) => { if ((ev as CustomEvent).detail.name === 'newrule') openForm(undefined); };
@@ -152,7 +154,7 @@ function RuleForm({ initial, defaultDataset }: { initial?: Rule; defaultDataset:
             <select value={f.dataset_id} disabled={!isNew} onChange={(e) => setF({ ...f, dataset_id: e.target.value })}>{d.datasets.map((x) => <option key={x.dataset_id}>{x.dataset_id}</option>)}</select></div>
           <div className="field"><label>Check type</label>
             <select value={f.check_type} onChange={(e) => { const c = CHECKS[e.target.value]; setParams({}); setF({ ...f, check_type: e.target.value, threshold_pct: c.threshold, severity: isNew ? c.severity : f.severity }); }}>
-              {Object.entries(CHECKS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></div>
+              {Object.entries(CHECKS).filter(([k]) => k !== 'multi_table_sql' || f.check_type === k).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></div>
         </div>
         {!ck.nocol && <div className="field"><label>Column{ds ? ` of ${ds.table_name}` : ''}</label>
           <input value={f.column_name} onChange={(e) => setF({ ...f, column_name: e.target.value })} placeholder="column name (comma-separated for unique)" />
