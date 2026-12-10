@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useDeferredValue, useEffect, useState } from 'react';
+import { highlightParts, searchRank } from './quarantineSearch';
+
+const PAGE = 200;   // quarantined records drawn at a time
 import {
   HOME_WORKSPACE_ID, assignRecord, currentUser, listAccessMembers, listAssignments, listSuggestions, loadQuarantine, logAudit, runAndWait,
   saveRemediation, saveRuleEdit, type AccessMember, type Assignment, type QuarantineRow, type Suggestion,
@@ -32,6 +35,10 @@ export function QuarantineView() {
   const [suggestions, setSuggestions] = useState<Record<string, Suggestion> | null>(null);
   const [accepting, setAccepting] = useState<QuarantineRow | null>(null);
   const { fixes, reload: reloadFixes } = useFixes();
+  const [search, setSearch] = useState('');
+  const query = useDeferredValue(search);   // the list follows the typing without holding up the input
+  // only the first rows are drawn (thousands of rows make every keystroke slow); "Show more" draws the next page
+  const [more, setMore] = useState({ q: '', n: PAGE });
   const [sel, setSel] = useState<string[]>([]);   // selected record keys (dataset|rule|key) for a fix of several records
 
   useEffect(() => {
@@ -110,7 +117,13 @@ export function QuarantineView() {
   const wsOfDs = (id: string) => { const x = d.datasets.find((y) => y.dataset_id === id); return x ? wsOf(x) : HOME_WORKSPACE_ID; };
   const byAssignee = (q: QuarantineRow) => assigned === 'ALL' || (assigned === 'ME' ? !!me && assigneeOf(q) === me : assigned === 'NONE' ? !assigneeOf(q) : assigneeOf(q) === assigned);
   const scoped = all.filter((q) => matches(q.dataset_id, q.rule_id) && (rule === 'ALL' || q.rule_id === rule));
-  const list = scoped.filter(byAssignee);
+  const list = searchRank(scoped.filter(byAssignee), query, (q) => ({
+    recordKey: q.record_key, ruleId: q.rule_id, datasetId: q.dataset_id, record: q.record_json,
+    labels: [q.failure_reason, statusOf(q), sev(q), assigneeOf(q), assignments?.[ak(q)]?.assignedToName ?? '', suggestions?.[ak(q)]?.suggestion ?? ''],
+  }));
+  const limit = more.q === query ? more.n : PAGE;   // a new search starts again at the first page
+  const drawn = list.slice(0, limit);
+  const hl = (text: string) => (query.trim() ? highlightParts(text, query).map((p, i) => (p.hit ? <mark key={i} className="q-hit">{p.text}</mark> : p.text)) : text);
   const mine = me ? scoped.filter((q) => assigneeOf(q) === me).length : 0;
   const assigneesInScope = [...new Map(scoped.map((q) => assignments?.[ak(q)]).filter((a): a is Assignment => !!a && a.assignedTo !== me)
     .map((a) => [a.assignedTo, a.assignedToName || a.assignedTo])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
@@ -157,7 +170,7 @@ export function QuarantineView() {
   const openFix = (qs: QuarantineRow[]) => d.openDrawer(<FixDrawer records={qs} suggestions={suggestions} onQueued={() => { setSel([]); reloadFixes(); }} />);
   const fixOf = (q: QuarantineRow) => (fixes ?? []).find((f) => f.datasetId === q.dataset_id && f.recordKey === q.record_key && (f.status === 'Pending' || f.status === 'Undo'));
   const selected = list.filter((q) => sel.includes(rk(q)));
-  const allShown = list.length > 0 && list.every((q) => sel.includes(rk(q)));
+  const allShown = drawn.length > 0 && drawn.every((q) => sel.includes(rk(q)));
   const openSuggestion = (q: QuarantineRow, s: Suggestion) => {
     const v = verdictOf(s.verdict);
     d.openDrawer(<>
@@ -202,27 +215,33 @@ export function QuarantineView() {
         <label className="fpair"><span className="muted">Rule</span>
           <select value={rule} onChange={(e) => setRule(e.target.value)}><option value="ALL">All rules</option>{rulesWithQ.map((k) => <option key={k}>{k}</option>)}</select></label>
         <label className="fpair"><span className="muted">Assigned</span>
-          <select value={assigned} onChange={(e) => setAssigned(e.target.value)} aria-label="Assigned to" style={{ maxWidth: 190 }}>
+          <select value={assigned} onChange={(e) => setAssigned(e.target.value)} aria-label="Assigned to" style={{ maxWidth: 170 }}>
             <option value="ALL">Anyone</option>
             <option value="ME" disabled={!me}>Assigned to me ({mine})</option>
             <option value="NONE">Unassigned</option>
             {assigneesInScope.map(([email, name]) => <option key={email} value={email}>{name}</option>)}
           </select></label>
+        <div className="q-search" role="search">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M10.5 10.5 14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setSearch(''); }}
+            placeholder="Search key, rule, value, person…" aria-label="Search the quarantined records" />
+          {search && <button className="q-clear" aria-label="Clear the search" onClick={() => setSearch('')}>×</button>}
+        </div>
       </div>
       <div className="toolbar qsummary">
-        <span className="muted">{total.toLocaleString()} records in quarantine · {list.length.toLocaleString()} shown below · {fixed} marked fixed</span>
+        <span className="muted">{total.toLocaleString()} records in quarantine · {list.length.toLocaleString()} shown below{query.trim() ? <> matching <b>“{query.trim()}”</b>, best matches first</> : ''} · {fixed} marked fixed</span>
         <span style={{ flex: 1 }} />
         <SyncStatus only="statuses" />
       </div>
       <FixesCard fixes={fixes} onChange={reloadFixes} />
-      {selected.length > 0 && <div className="banner" role="status">{selected.length} record{selected.length === 1 ? '' : 's'} selected · <button className="btn sm pri" onClick={() => openFix(selected)}>Fix selected…</button> <button className="link" onClick={() => setSel([])}>clear</button></div>}
+      {selected.length > 0 && <div className="banner" role="status">{selected.length} record{selected.length === 1 ? '' : 's'} selected · <button className="btn sm pri" onClick={() => openFix(selected)}>Fix selected</button> <button className="link" onClick={() => setSel([])}>clear</button></div>}
       {msg && <div className="banner" role="status">{msg}</div>}
       {assignErr && <div className="banner" role="status">Assignments could not be read: {assignErr}</div>}
       <div className="card qtable" style={{ padding: 0 }}>
-        <table><thead><tr><th><input type="checkbox" aria-label="Select all shown" checked={allShown} onChange={(e) => setSel(e.target.checked ? list.map(rk) : [])} /></th><th>Status</th><th>Record key</th><th>Dataset</th><th>Rule / reason</th><th>Severity</th><th>Record</th>
+        <table><thead><tr><th><input type="checkbox" aria-label="Select all shown" checked={allShown} onChange={(e) => setSel(e.target.checked ? drawn.map(rk) : [])} /></th><th>Status</th><th>Record key</th><th>Dataset</th><th>Rule / reason</th><th>Severity</th><th>Record</th>
           <th title="The engine compares the record with the dataset's previous stage">Suggestion</th><th>Assigned to</th><th>Actions</th></tr></thead>
           <tbody>
-            {list.map((q, i) => {
+            {drawn.map((q, i) => {
               const st = statusOf(q); const col = d.rules.find((r) => r.rule_id === q.rule_id)?.column_name;
               let rec: Record<string, unknown> = {}; try { rec = JSON.parse(q.record_json); } catch { /* hashed */ }
               const preview = col ? `${col} = ${rec[col] == null ? 'null' : JSON.stringify(rec[col])}` : Object.entries(rec).slice(0, 3).map(([k, v]) => `${k}=${v}`).join(', ');
@@ -230,9 +249,9 @@ export function QuarantineView() {
                 <tr key={`${rk(q)}#${i}`}>{/* a uniqueness rule quarantines every row of a duplicated key */}
                   <td><input type="checkbox" aria-label={`Select ${q.record_key}`} checked={sel.includes(rk(q))} onChange={(e) => setSel(e.target.checked ? [...sel, rk(q)] : sel.filter((x) => x !== rk(q)))} /></td>
                   <td><Badge cls={st}>{st}</Badge>{waiting(q) && waiting(q) !== q.remediation_status && <div className="sync-note" title="Saved; the DQ tables get it at the next check run">waiting for sync</div>}</td>
-                  <td className="mono nowrap"><b>{q.record_key}</b></td>
-                  <td className="clip" title={q.dataset_id}>{q.dataset_id}</td>
-                  <td className="reason"><b className="nowrap">{q.rule_id}</b><div className="muted cell2">{q.failure_reason}</div></td>
+                  <td className="mono nowrap"><b>{hl(q.record_key)}</b></td>
+                  <td className="clip" title={q.dataset_id}>{hl(q.dataset_id)}</td>
+                  <td className="reason"><b className="nowrap">{hl(q.rule_id)}</b><div className="muted cell2">{q.failure_reason}</div></td>
                   <td><Badge cls={sev(q)}>{sev(q)}</Badge></td>
                   <td className="mono clip" style={{ maxWidth: 180 }} title={preview}><button className="link mono" onClick={() => view(q)}>{preview || 'view'}</button></td>
                   <td className="sugg">{(() => {
@@ -245,7 +264,7 @@ export function QuarantineView() {
                   })()}</td>
                   <td>{assignCell(q)}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {(st === 'New' || st === 'In review') && (fixOf(q) ? <Badge cls="In review">fix queued</Badge> : <button className="btn sm" onClick={() => openFix([q])}>Fix…</button>)}{' '}
+                    {(st === 'New' || st === 'In review') && (fixOf(q) ? <Badge cls="In review">fix queued</Badge> : <button className="btn sm" title="Correct this record's value" onClick={() => openFix([q])}>Fix</button>)}{' '}
                     {st === 'New' || st === 'In review'
                       ? <><button className="btn sm" onClick={() => void setStatus(q, 'Fixed')}>Mark fixed</button> {st === 'New' && <button className="btn sm" onClick={() => void setStatus(q, 'In review')}>In review</button>} <button className="btn sm" onClick={() => setAccepting(q)}>Accept</button></>
                       : <button className="btn sm" onClick={() => void setStatus(q, 'New')}>Undo</button>}
@@ -253,8 +272,15 @@ export function QuarantineView() {
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={10} className="empty">No quarantined records for this filter.</td></tr>}
+            {!list.length && <tr><td colSpan={10} className="empty">{query.trim() ? <>No quarantined record matches <b>“{query.trim()}”</b>. <button className="link" onClick={() => setSearch('')}>Clear the search</button></> : 'No quarantined records for this filter.'}</td></tr>}
           </tbody></table>
+        {list.length > drawn.length && (
+          <div className="q-more">
+            <span className="muted">Showing {drawn.length.toLocaleString()} of {list.length.toLocaleString()}{query.trim() ? ' matches' : ' records'}</span>
+            <button className="btn sm" onClick={() => setMore({ q: query, n: limit + PAGE })}>Show {Math.min(PAGE, list.length - drawn.length).toLocaleString()} more</button>
+            <button className="btn sm" onClick={() => setMore({ q: query, n: list.length })}>Show all</button>
+          </div>
+        )}
       </div>
       {accepting && <AcceptDialog q={accepting} onClose={() => setAccepting(null)}
         onAccept={async (remarks, retire) => {

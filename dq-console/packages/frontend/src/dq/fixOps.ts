@@ -27,4 +27,20 @@ export function fixText(op: string, value: string): string {
   return op === 'set' ? `set to "${value.length > 40 ? `${value.slice(0, 39)}…` : value}"` : FIX_OPS.find((x) => x.op === op)?.label.toLowerCase() ?? op;
 }
 
-export const shown = (v: string | null | undefined) => (v === null || v === undefined || v === '' ? '(empty)' : v.length > 60 ? `${v.slice(0, 59)}…` : v);
+/** How long after a fix is applied it can still be undone. Keep in step with FIX_UNDO_DAYS in the functions' changeFix. */
+export const UNDO_DAYS = 7;
+const DAY_MS = 86_400_000;
+
+/**
+ * Whether an applied fix can still be undone, and until when. `until` is empty when the fix
+ * has no apply time (never applied). The server checks the same window, so this only drives the button.
+ */
+export function undoWindow(appliedAt: string, now = Date.now()): { open: boolean; until: Date | null; daysLeft: number } {
+  const t = appliedAt ? Date.parse(appliedAt) : NaN;
+  if (Number.isNaN(t)) return { open: false, until: null, daysLeft: 0 };
+  const until = new Date(t + UNDO_DAYS * DAY_MS);
+  const left = until.getTime() - now;
+  return { open: left > 0, until, daysLeft: left > 0 ? Math.ceil(left / DAY_MS) : 0 };
+}
+
+export const shown =(v: string | null | undefined) => (v === null || v === undefined || v === '' ? '(empty)' : v.length > 60 ? `${v.slice(0, 59)}…` : v);

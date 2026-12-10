@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { APPLY_FIXES, changeFix, listFixes, runWithRetry, saveFixes, type FixRow, type QuarantineRow, type Suggestion } from './api';
-import { FIX_OPS, applyOp, fixText, shown, type FixOp } from './fixOps';
+import { FIX_OPS, UNDO_DAYS, applyOp, fixText, shown, undoWindow, type FixOp } from './fixOps';
 import { startRun } from './runState';
 import { useDq } from './store';
 import { Badge } from './ui';
@@ -63,7 +63,7 @@ export function FixDrawer({ records, suggestions, onQueued }: { records: Quarant
             <table className="fix-prev"><thead><tr><th>Record</th><th>Now</th><th>After the fix</th></tr></thead>
               <tbody>{recs.slice(0, 5).map(({ q, rec }, i) => <tr key={`${q.record_key}#${i}`}><td className="mono">{q.record_key}</td>
                 <td className="mono">{shown(rec[column] == null ? null : String(rec[column]))}</td><td className="mono"><b>{hashed && op !== 'set' && op !== 'null' ? '—' : shown(next(rec[column]))}</b></td></tr>)}</tbody></table></div>
-          <div className="fix-note">This <b>queues</b> the fix. It is written into the table of <b>{first.dataset_id}</b> when you press <b>Apply fixes</b> at the top of this page, and you can undo it afterwards. Re-run the checks to confirm.</div>
+          <div className="fix-note">This <b>queues</b> the fix. It is written into the table of <b>{first.dataset_id}</b> when you press <b>Apply fixes</b> at the top of this page, and you can undo it for {UNDO_DAYS} days after that. Re-run the checks to confirm.</div>
         </>}
         {err && <div role="alert" className="cc-msg bad">✕ {err}</div>}
       </div>
@@ -119,8 +119,7 @@ export function FixesCard({ fixes, onChange }: { fixes: FixRow[] | null; onChang
             <td>{f.status === 'Applied' || f.status === 'Undone' ? <span className="mono">{shown(f.oldValue)} → {shown(f.appliedValue)}</span> : fixText(f.op, f.newValue)}</td>
             <td><Badge cls={STATUS_CLS[f.status] ?? 'neutral'}>{f.status === 'Undo' ? 'Undo waiting' : f.status}</Badge></td>
             <td className="muted" style={{ fontSize: 12, maxWidth: 260 }}>{f.message}</td>
-            <td style={{ whiteSpace: 'nowrap' }}>{f.status === 'Pending' && <button className="btn sm" onClick={() => void change(f, 'cancel')}>Cancel</button>}
-              {f.status === 'Applied' && <button className="btn sm" onClick={() => void change(f, 'undo')}>Undo</button>}</td></tr>))}</tbody></table>}
+            <td className="fix-acts"><FixActions f={f} onChange={(a) => void change(f, a)} /></td></tr>))}</tbody></table>}
       {confirm && (
         <div className="modal-scrim" onClick={() => setConfirm(false)}>
           <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
@@ -128,7 +127,7 @@ export function FixesCard({ fixes, onChange }: { fixes: FixRow[] | null; onChang
             <p style={{ marginTop: 0 }}>This <b>changes the data</b> in: {[...new Set(waiting.map((f) => f.datasetId))].map((x) => <b key={x} className="mono"> {x}</b>)}.</p>
             <ul className="muted" style={{ fontSize: 13, paddingLeft: 18 }}>
               <li>Each change updates one record, found by its primary key. A key that matches more than one row is skipped.</li>
-              <li>The old values are kept, so every applied fix has an <b>Undo</b>.</li>
+              <li>The old values are kept, so every applied fix has an <b>Undo</b> for {UNDO_DAYS} days after it is applied.</li>
               <li>Press <b>Check first</b> to see what each fix would do without writing anything.</li>
             </ul>
             <div className="modal-actions"><button className="btn" onClick={() => setConfirm(false)}>Cancel</button><button className="btn pri" onClick={() => void run(false)}>Apply fixes</button></div>
@@ -137,6 +136,35 @@ export function FixesCard({ fixes, onChange }: { fixes: FixRow[] | null; onChang
       )}
     </div>
   );
+}
+
+const day = (d: Date) => d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/**
+ * The buttons of one fix: Cancel while it waits, then Undo. Undo works for UNDO_DAYS after the
+ * fix is applied; before that (still waiting) and after that it is shown greyed out, with the reason.
+ */
+function FixActions({ f, onChange }: { f: FixRow; onChange: (action: 'cancel' | 'undo') => void }) {
+  if (f.status === 'Pending') {
+    return <>
+      <button className="btn sm" onClick={() => onChange('cancel')}>Cancel</button>
+      <button className="btn sm" disabled title="Undo is available once the fix is applied">Undo</button>
+    </>;
+  }
+  if (f.status === 'Undo') {
+    return <button className="btn sm" title="Keep the fixed value and drop the undo request" onClick={() => onChange('cancel')}>Cancel undo</button>;
+  }
+  if (f.status !== 'Applied') return null;
+  const w = undoWindow(f.appliedAt);
+  return w.open
+    ? <span className="fix-undo">
+        <button className="btn sm" title={`Restore the old value (${shown(f.oldValue)}). Possible until ${w.until ? day(w.until) : ''}.`} onClick={() => onChange('undo')}>Undo</button>
+        <span className="muted">{w.daysLeft === 1 ? 'last day' : `${w.daysLeft} days left`}</span>
+      </span>
+    : <span className="fix-undo">
+        <button className="btn sm" disabled title={`Undo is possible only within ${UNDO_DAYS} days of applying a fix.`}>Undo</button>
+        <span className="muted">{w.until ? `ended ${day(w.until)}` : 'not available'}</span>
+      </span>;
 }
 
 /** The fixes list, kept fresh: read once and again after every change. */

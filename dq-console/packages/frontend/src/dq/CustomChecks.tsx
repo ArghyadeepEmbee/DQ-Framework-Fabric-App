@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { loadProfile, saveRuleEdit, type Rule } from './api';
 import { MAX_TABLES, MULTI_CHECK, TEMPLATES, defaultAlias, guessKeys, multiParams, readMulti, validateMulti, type TableRef } from './customSql';
-import { startRun } from './runState';
+import { startRun, useRunState } from './runState';
 import { autoSync } from './Rules';
 import type { ColInfo } from './stdRules';
 import { useDq } from './store';
@@ -13,6 +13,20 @@ export function CustomChecksView() {
   const d = useDq();
   const mine = useMemo(() => d.rules.filter((r) => r.check_type === MULTI_CHECK), [d.rules]);
   const openForm = (r?: Rule) => d.openDrawer(<CustomCheckForm initial={r} />);
+  const run = useRunState();
+  const [sel, setSel] = useState<string[]>([]);   // rule ids of the selected (active) checks
+  const selectable = mine.filter((r) => r.is_active);
+  const picked = selectable.filter((r) => sel.includes(r.rule_id));
+  const hosts = [...new Set(picked.map((r) => r.dataset_id))];
+  const allPicked = selectable.length > 0 && picked.length === selectable.length;
+  const toggle = (id: string, on: boolean) => setSel((s) => (on ? [...s, id] : s.filter((x) => x !== id)));
+  // a check runs with the other rules of the dataset it belongs to (one job, one score per dataset)
+  const runPicked = () => {
+    if (!hosts.length || run.busy) return;
+    d.go('run');
+    void startRun(hosts, `Custom checks: ${picked.map((r) => r.rule_id).join(', ')}`, '', d.reload);
+    setSel([]);
+  };
 
   useEffect(() => {
     const h = (ev: Event) => { if ((ev as CustomEvent).detail.name === 'newcustom') openForm(undefined); };
@@ -34,14 +48,29 @@ export function CustomChecksView() {
         </ul>
         <button className="btn pri" onClick={() => openForm()}>{'+'} New custom check</button>
       </div>
-      <div className="card" style={{ padding: 0 }}>
+      {mine.length > 0 && (
+        <div className="toolbar cc-runbar">
+          <span className="muted">{picked.length
+            ? <>{picked.length} check{picked.length === 1 ? '' : 's'} selected · runs {hosts.length} dataset{hosts.length === 1 ? '' : 's'}: <b>{hosts.join(', ')}</b> (with their other rules)</>
+            : 'Tick the checks to run, then press Run selected.'}</span>
+          <span style={{ flex: 1 }} />
+          {picked.length > 0 && <button className="btn sm" onClick={() => setSel([])}>Clear</button>}
+          <button className="btn pri" disabled={!picked.length || run.busy} title={run.busy ? 'A check run is already going: see Run & schedule' : undefined} onClick={runPicked}>
+            {run.busy ? 'A run is going…' : `Run selected${picked.length ? ` (${picked.length})` : ''}`}</button>
+        </div>
+      )}
+      <div className="card cc-list">
         {!mine.length ? <div className="empty" style={{ padding: 22 }}>No custom checks yet. Press <b>New custom check</b> to write the first one.</div> : (
-          <table><thead><tr><th>Check</th><th>Belongs to</th><th>Tables</th><th>Threshold</th><th>Severity</th><th>Last result</th><th /></tr></thead>
+          <table><thead><tr><th style={{ width: 34 }}><input type="checkbox" aria-label="Select all active checks" checked={allPicked} disabled={!selectable.length}
+              onChange={(e) => setSel(e.target.checked ? selectable.map((r) => r.rule_id) : [])} /></th>
+            <th>Check</th><th>Belongs to</th><th>Tables</th><th>Threshold</th><th>Severity</th><th>Last result</th><th /></tr></thead>
             <tbody>{mine.map((r) => {
               const m = readMulti(r.params_json);
               const ev = d.latestResults.find((x) => x.rule_id === r.rule_id && x.dataset_id === r.dataset_id);
               return (
                 <tr key={r.rule_id} style={r.is_active ? undefined : { opacity: 0.55 }}>
+                  <td><input type="checkbox" aria-label={`Select ${r.rule_id}`} disabled={!r.is_active} title={r.is_active ? undefined : 'Retired checks do not run'}
+                    checked={sel.includes(r.rule_id) && r.is_active} onChange={(e) => toggle(r.rule_id, e.target.checked)} /></td>
                   <td><b>{r.description || r.rule_id}</b><div className="muted mono" style={{ fontSize: 11 }}>{r.rule_id} · v{r.version}</div>
                     <div className="cc-sql" title={m.sql}>{m.sql}</div></td>
                   <td>{r.dataset_id}</td>

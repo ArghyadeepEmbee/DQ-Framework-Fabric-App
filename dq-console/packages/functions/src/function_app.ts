@@ -1690,18 +1690,38 @@ udf.func(
   [],
 );
 
-/** Cancels a fix that is still waiting, or asks for an applied fix to be undone (the notebook restores the old value). */
+/** How long after a fix is applied it can still be undone. Keep in step with UNDO_DAYS in the frontend's fixOps.ts. */
+const FIX_UNDO_DAYS = 7;
+
+/**
+ * Cancels a fix that is still waiting, withdraws an undo that is still waiting, or asks for an
+ * applied fix to be undone (the notebook restores the old value). Undo is allowed only within
+ * FIX_UNDO_DAYS of the fix being applied.
+ */
 udf.func(
   'changeFix',
   async (fixId: number, action: string, ctx: Ctx): Promise<{ ok: boolean; message: string }> => {
-    const row = (await sql(ctx, 'SELECT dataset_id, record_key, column_name, status FROM dbo.cfg_fix WHERE fix_id = @i', [['i', TYPES.Int, fixId]]))[0];
+    const row = (await sql(ctx, `SELECT dataset_id, record_key, column_name, status,
+        CASE WHEN applied_at IS NOT NULL AND applied_at > DATEADD(day, -${FIX_UNDO_DAYS}, SYSUTCDATETIME()) THEN 1 ELSE 0 END AS can_undo
+      FROM dbo.cfg_fix WHERE fix_id = @i`, [['i', TYPES.Int, fixId]]))[0];
     if (!row) return { ok: false, message: 'fix not found' };
     const st = s(row.status);
-    const to = action === 'cancel' && st === 'Pending' ? 'Cancelled' : action === 'undo' && st === 'Applied' ? 'Undo' : '';
+    if (action === 'undo' && st === 'Applied' && !Number(row.can_undo)) {
+      return { ok: false, message: `The undo window has ended: a fix can be undone only within ${FIX_UNDO_DAYS} days of being applied.` };
+    }
+    const to = action === 'cancel' && st === 'Pending' ? 'Cancelled'
+      : action === 'cancel' && st === 'Undo' ? 'Applied'
+      : action === 'undo' && st === 'Applied' ? 'Undo' : '';
     if (!to) return { ok: false, message: `a fix that is ${st} cannot be ${action === 'cancel' ? 'cancelled' : 'undone'}` };
     await sql(ctx, 'UPDATE dbo.cfg_fix SET status = @t WHERE fix_id = @i', [['t', TYPES.NVarChar, to], ['i', TYPES.Int, fixId]]);
-    await audit(ctx, 'Quarantine', to === 'Cancelled' ? 'Fix cancelled' : 'Fix undo requested', s(row.dataset_id), `${s(row.record_key)} · ${s(row.column_name)}`, 'Saved');
-    return { ok: true, message: to === 'Cancelled' ? 'Fix cancelled.' : 'Undo queued; press Apply fixes to restore the old value.' };
+    const what = to === 'Cancelled' ? 'Fix cancelled' : to === 'Applied' ? 'Fix undo withdrawn' : 'Fix undo requested';
+    await audit(ctx, 'Quarantine', what, s(row.dataset_id), `${s(row.record_key)} · ${s(row.column_name)}`, 'Saved');
+    return {
+      ok: true,
+      message: to === 'Cancelled' ? 'Fix cancelled.'
+        : to === 'Applied' ? 'Undo withdrawn; the fixed value stays.'
+        : 'Undo queued; press Apply fixes to restore the old value.',
+    };
   },
   [],
 );

@@ -100,6 +100,18 @@ body { margin: 0; }
 /* Quarantine: filters keep label + dropdown together; counts on their own row; the table never spills out of its card */
 .toolbar .fpair { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; margin: 0; font-weight: 400; }
 .toolbar.qfilters { gap: 8px 14px; margin-bottom: 6px; }
+.q-search { position: relative; display: inline-flex; align-items: center; flex: 1 1 180px; min-width: 150px; max-width: 320px; }
+.q-search svg { position: absolute; left: 10px; z-index: 1; color: var(--muted, #6b7280); pointer-events: none; }
+.toolbar .q-search input { width: 100%; min-width: 0; padding-left: 30px !important; padding-right: 26px !important; }
+.q-search input::-webkit-search-cancel-button { display: none; }
+.q-search .q-clear { position: absolute; right: 6px; border: 0; background: none; font-size: 17px; line-height: 1; cursor: pointer; color: var(--muted, #6b7280); padding: 2px 4px; }
+.q-search .q-clear:hover { color: inherit; }
+.toolbar.cc-runbar { align-items: center; gap: 10px; margin: 0 0 10px; }
+.cc-list { padding: 0; overflow-x: auto; }
+.cc-list .cc-sql { max-width: 320px; }
+.cc-list td:last-child { white-space: nowrap; }
+.q-more { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 12px; border-top: 1px solid var(--line, #e5e7eb); }
+mark.q-hit { background: #fff1b8; color: inherit; border-radius: 2px; padding: 0 1px; }
 .toolbar.qsummary { margin-bottom: 10px; }
 .qtable { overflow-x: auto; }
 .qtable td.nowrap { white-space: nowrap; }
@@ -282,6 +294,11 @@ svg.trend{display:block;max-width:100%}
 /* ---- Fix from Quarantine ---- */
 .fixcard{margin-bottom:12px;padding:10px 14px}
 .fixhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.fix-acts{white-space:nowrap}
+.fix-acts .btn + .btn{margin-left:6px}
+.fix-undo{display:inline-flex;align-items:center;gap:8px}
+.fix-undo .muted{font-size:11px}
+.fixcard .btn.sm:disabled{opacity:.45;cursor:not-allowed}
 .fix-ops{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .fix-op{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:#fff;cursor:pointer;font-weight:400}
 .fix-op.on{border-color:var(--brand);background:var(--brandSoft)}
