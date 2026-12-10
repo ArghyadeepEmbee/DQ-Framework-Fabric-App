@@ -63,7 +63,7 @@
           }
         ]
       },
-      "functionCode": "udf.func(\r\n  'runItem',\r\n  async (target: string, parameters: Record<string, string>, ctx: Ctx): Promise<{ instanceId: string; jobType: string }> => {\r\n    const t = await resolveTarget(ctx, target);\r\n    const given = parameters ?? {};\r\n    for (const k of Object.keys(given)) {\r\n      if (!t.params.includes(k)) throw new Error(`Parameter '${k}' is not allowed for ${target}`);\r\n    }\r\n    const params =\r\n      t.jobType === 'Pipeline'\r\n        ? given\r\n        : Object.fromEntries(Object.entries(given).map(([k, v]) => [k, { value: String(v), type: 'string' }]));\r\n    const res = await fabric(ctx, `/workspaces/${WORKSPACE_ID}/items/${t.id}/jobs/instances?jobType=${t.jobType}`, {\r\n      method: 'POST',\r\n      body: JSON.stringify({ executionData: { parameters: params } }),\r\n    });\r\n    if (res.status !== 202) throw new Error(`Fabric refused to start ${target}: HTTP ${res.status} ${await res.text()}`);\r\n    const loc = res.headers.get('Location') ?? '';\r\n    const instanceId = loc.split('/').filter(Boolean).pop() ?? '';\r\n    if (!instanceId) throw new Error('Fabric did not return a job instance id');\r\n    // check runs are user actions worth auditing; the sync, reporting rebuild and profiling are housekeeping\r\n    if (target === 'nb_dq_audit_cleanup') await audit(ctx, 'Settings', 'Audit log cleanup started', target, 'run now from the app', 'Started');\r\n    if (target === 'nb_dq_run_selected' || target === 'nb_dq_engine' || t.jobType === 'Pipeline') {\r\n      const what = given.dataset_ids || given.dataset_id || 'all active datasets';\r\n      const extra = Object.entries(given).filter(([k, v]) => v && !['dataset_ids', 'dataset_id', 'pipeline_run_id'].includes(k)).map(([k, v]) => `${k}=${v}`).join(', ');\r\n      await audit(ctx, 'Run', 'Checks started', what, `${target}${extra ? ` (${extra})` : ''}`, 'Started');\r\n    }\r\n    return { instanceId, jobType: t.jobType };\r\n  },\r\n  [],\r\n)",
+      "functionCode": "udf.func(\r\n  'runItem',\r\n  async (target: string, parameters: Record<string, string>, ctx: Ctx): Promise<{ instanceId: string; jobType: string }> => {\r\n    const t = await resolveTarget(ctx, target);\r\n    const given = parameters ?? {};\r\n    for (const k of Object.keys(given)) {\r\n      if (!t.params.includes(k)) throw new Error(`Parameter '${k}' is not allowed for ${target}`);\r\n    }\r\n    const params =\r\n      t.jobType === 'Pipeline'\r\n        ? given\r\n        : Object.fromEntries(Object.entries(given).map(([k, v]) => [k, { value: String(v), type: 'string' }]));\r\n    const res = await fabric(ctx, `/workspaces/${WORKSPACE_ID}/items/${t.id}/jobs/instances?jobType=${t.jobType}`, {\r\n      method: 'POST',\r\n      body: JSON.stringify({ executionData: { parameters: params } }),\r\n    });\r\n    if (res.status !== 202) throw new Error(`Fabric refused to start ${target}: HTTP ${res.status} ${await res.text()}`);\r\n    const loc = res.headers.get('Location') ?? '';\r\n    const instanceId = loc.split('/').filter(Boolean).pop() ?? '';\r\n    if (!instanceId) throw new Error('Fabric did not return a job instance id');\r\n    // check runs are user actions worth auditing; the sync, reporting rebuild and profiling are housekeeping\r\n    if (target === 'nb_dq_audit_cleanup') await audit(ctx, 'Settings', 'Audit log cleanup started', target, 'run now from the app', 'Started');\r\n    if (target === 'nb_dq_apply_fixes') await audit(ctx, 'Quarantine', given.dry_run === '1' ? 'Fix preview started' : 'Apply fixes started', target, given.dry_run === '1' ? 'dry run: nothing is written' : 'queued fixes are written into the tables', 'Started');\r\n    if (target === 'nb_dq_owner_digest') await audit(ctx, 'Alerts', given.dry_run === '1' ? 'Owner digest preview started' : 'Owner digest started', target, 'run now from the app', 'Started');\r\n    if (target === 'nb_dq_run_selected' || target === 'nb_dq_engine' || t.jobType === 'Pipeline') {\r\n      const what = given.dataset_ids || given.dataset_id || 'all active datasets';\r\n      const extra = Object.entries(given).filter(([k, v]) => v && !['dataset_ids', 'dataset_id', 'pipeline_run_id'].includes(k)).map(([k, v]) => `${k}=${v}`).join(', ');\r\n      await audit(ctx, 'Run', 'Checks started', what, `${target}${extra ? ` (${extra})` : ''}`, 'Started');\r\n    }\r\n    return { instanceId, jobType: t.jobType };\r\n  },\r\n  [],\r\n)",
       "capabilities": []
     },
     {
@@ -768,7 +768,7 @@
           }
         ]
       },
-      "functionCode": "udf.func(\r\n  'saveRule',\r\n  async (ruleJson: string, action: string, ctx: Ctx): Promise<{ ok: boolean; ruleId: string; message: string }> => {\r\n    const r = JSON.parse(ruleJson) as Partial<LiveRule>;\r\n    const errs: string[] = [];\r\n    const datasetId = s(r.dataset_id).trim();\r\n    let ruleId = s(r.rule_id).trim();\r\n    if (!ruleId) errs.push('rule_id is required');\r\n    const ds = datasetId ? await sql(ctx, 'SELECT dataset_id FROM dbo.cfg_dataset WHERE dataset_id = @d', [['d', TYPES.NVarChar, datasetId]]) : [];\r\n    if (!ds.length) errs.push(`unknown dataset '${datasetId}'`);\r\n    const cat = await sql(ctx, 'SELECT check_type, dimension FROM dbo.cfg_check_catalogue');\r\n    const dimOf = new Map(cat.map((c) => [s(c.check_type), s(c.dimension)]));\r\n    if (cat.length && !dimOf.has(s(r.check_type))) errs.push(`unknown check type '${s(r.check_type)}'`);\r\n    if (!(s(r.severity) in RULE_WEIGHT)) errs.push(`severity '${s(r.severity)}' must be Critical, Warning or Info`);\r\n    const thr = Number(r.threshold_pct);\r\n    if (!Number.isFinite(thr) || thr < 0 || thr > 100) errs.push(`threshold ${s(r.threshold_pct)} must be between 0 and 100`);\r\n    let params = s(r.params_json).trim() || '{}';\r\n    try { const p = JSON.parse(params) as unknown; if (!p || typeof p !== 'object' || Array.isArray(p)) errs.push('parameters must be a JSON object'); else params = JSON.stringify(p); }\r\n    catch { errs.push('parameters are not valid JSON'); }\r\n    if (errs.length) {\r\n      await audit(ctx, 'Rules', `Rule not saved: ${action || 'edit'}`, ruleId || datasetId, errs.join('; '), 'Refused');\r\n      return { ok: false, ruleId, message: errs.join('; ') };\r\n    }\r\n    const isNew = ruleId.toUpperCase().startsWith('NEW-');\r\n    if (isNew) {\r\n      const all = (await sql(ctx, 'SELECT rule_id, dataset_id FROM dbo.cfg_rule')).map((x) => ({ id: s(x.rule_id), ds: s(x.dataset_id) }));\r\n      const own = all.filter((x) => x.ds === datasetId).map((x) => x.id).sort();\r\n      const prefix = own.length ? own[0].replace(/-\\d+$/, '') : 'R-USR';\r\n      const nums = all.map((x) => x.id).filter((x) => x.startsWith(`${prefix}-`) && /^\\d+$/.test(x.slice(prefix.length + 1))).map((x) => Number(x.slice(prefix.length + 1)));\r\n      ruleId = `${prefix}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`;\r\n    }\r\n    const by = callerEmail(ctx);\r\n    await sql(ctx, `MERGE dbo.cfg_rule AS t USING (SELECT @id AS rule_id) AS x ON t.rule_id = x.rule_id\r\n      WHEN MATCHED THEN UPDATE SET dataset_id = @ds, column_name = @col, dimension = @dim, check_type = @ct, params_json = @p, threshold_pct = @thr,\r\n        severity = @sev, weight = @w, is_active = @act, description = @desc, version = t.version + 1, modified_by = @by, updated_at = SYSUTCDATETIME()\r\n      WHEN NOT MATCHED THEN INSERT (rule_id, dataset_id, column_name, dimension, check_type, params_json, threshold_pct, severity, weight, is_active, description, version, modified_by)\r\n        VALUES (@id, @ds, @col, @dim, @ct, @p, @thr, @sev, @w, @act, @desc, 1, @by);`, [\r\n      ['id', TYPES.NVarChar, ruleId], ['ds', TYPES.NVarChar, datasetId], ['col', TYPES.NVarChar, s(r.column_name) || null],\r\n      ['dim', TYPES.NVarChar, s(r.dimension) || dimOf.get(s(r.check_type)) || null], ['ct', TYPES.NVarChar, s(r.check_type)], ['p', TYPES.NVarChar, params],\r\n      ['thr', TYPES.Float, thr], ['sev', TYPES.NVarChar, s(r.severity)], ['w', TYPES.Int, RULE_WEIGHT[s(r.severity)]], ['act', TYPES.Bit, bool(r.is_active)],\r\n      ['desc', TYPES.NVarChar, s(r.description) || null], ['by', TYPES.NVarChar, by]]);\r\n    const verb = action || (isNew ? 'Rule created' : 'Rule edited');\r\n    await auditAndAlert(ctx, 'Rules', verb, isNew ? `${ruleId} (new, ${datasetId})` : ruleId,\r\n      `${datasetId} · ${s(r.check_type)}${r.column_name ? ` on ${s(r.column_name)}` : ''} · ${s(r.severity)} · threshold ${thr}% · ${bool(r.is_active) ? 'active' : 'inactive'}`, 'Saved', datasetId);\r\n    return { ok: true, ruleId, message: `${ruleId} saved.` };\r\n  },\r\n  [],\r\n)",
+      "functionCode": "udf.func(\r\n  'saveRule',\r\n  async (ruleJson: string, action: string, ctx: Ctx): Promise<{ ok: boolean; ruleId: string; message: string }> => {\r\n    const r = JSON.parse(ruleJson) as Partial<LiveRule>;\r\n    const errs: string[] = [];\r\n    const datasetId = s(r.dataset_id).trim();\r\n    let ruleId = s(r.rule_id).trim();\r\n    if (!ruleId) errs.push('rule_id is required');\r\n    const ds = datasetId ? await sql(ctx, 'SELECT dataset_id FROM dbo.cfg_dataset WHERE dataset_id = @d', [['d', TYPES.NVarChar, datasetId]]) : [];\r\n    if (!ds.length) errs.push(`unknown dataset '${datasetId}'`);\r\n    const cat = await sql(ctx, 'SELECT check_type, dimension FROM dbo.cfg_check_catalogue');\r\n    const dimOf = new Map(cat.map((c) => [s(c.check_type), s(c.dimension)]));\r\n    if (cat.length && !dimOf.has(s(r.check_type))) errs.push(`unknown check type '${s(r.check_type)}'`);\r\n    if (!(s(r.severity) in RULE_WEIGHT)) errs.push(`severity '${s(r.severity)}' must be Critical, Warning or Info`);\r\n    const thr = Number(r.threshold_pct);\r\n    if (!Number.isFinite(thr) || thr < 0 || thr > 100) errs.push(`threshold ${s(r.threshold_pct)} must be between 0 and 100`);\r\n    let params = s(r.params_json).trim() || '{}';\r\n    try { const p = JSON.parse(params) as unknown; if (!p || typeof p !== 'object' || Array.isArray(p)) errs.push('parameters must be a JSON object'); else params = JSON.stringify(p); }\r\n    catch { errs.push('parameters are not valid JSON'); }\r\n    if (s(r.check_type) === 'multi_table_sql' && !errs.length) errs.push(...(await multiSqlProblems(ctx, params, datasetId)));\r\n    if (errs.length) {\r\n      await audit(ctx, 'Rules', `Rule not saved: ${action || 'edit'}`, ruleId || datasetId, errs.join('; '), 'Refused');\r\n      return { ok: false, ruleId, message: errs.join('; ') };\r\n    }\r\n    const isNew = ruleId.toUpperCase().startsWith('NEW-');\r\n    if (isNew) {\r\n      const all = (await sql(ctx, 'SELECT rule_id, dataset_id FROM dbo.cfg_rule')).map((x) => ({ id: s(x.rule_id), ds: s(x.dataset_id) }));\r\n      const own = all.filter((x) => x.ds === datasetId).map((x) => x.id).sort();\r\n      const prefix = own.length ? own[0].replace(/-\\d+$/, '') : 'R-USR';\r\n      const nums = all.map((x) => x.id).filter((x) => x.startsWith(`${prefix}-`) && /^\\d+$/.test(x.slice(prefix.length + 1))).map((x) => Number(x.slice(prefix.length + 1)));\r\n      ruleId = `${prefix}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`;\r\n    }\r\n    const by = callerEmail(ctx);\r\n    await sql(ctx, `MERGE dbo.cfg_rule AS t USING (SELECT @id AS rule_id) AS x ON t.rule_id = x.rule_id\r\n      WHEN MATCHED THEN UPDATE SET dataset_id = @ds, column_name = @col, dimension = @dim, check_type = @ct, params_json = @p, threshold_pct = @thr,\r\n        severity = @sev, weight = @w, is_active = @act, description = @desc, version = t.version + 1, modified_by = @by, updated_at = SYSUTCDATETIME()\r\n      WHEN NOT MATCHED THEN INSERT (rule_id, dataset_id, column_name, dimension, check_type, params_json, threshold_pct, severity, weight, is_active, description, version, modified_by)\r\n        VALUES (@id, @ds, @col, @dim, @ct, @p, @thr, @sev, @w, @act, @desc, 1, @by);`, [\r\n      ['id', TYPES.NVarChar, ruleId], ['ds', TYPES.NVarChar, datasetId], ['col', TYPES.NVarChar, s(r.column_name) || null],\r\n      ['dim', TYPES.NVarChar, s(r.dimension) || dimOf.get(s(r.check_type)) || null], ['ct', TYPES.NVarChar, s(r.check_type)], ['p', TYPES.NVarChar, params],\r\n      ['thr', TYPES.Float, thr], ['sev', TYPES.NVarChar, s(r.severity)], ['w', TYPES.Int, RULE_WEIGHT[s(r.severity)]], ['act', TYPES.Bit, bool(r.is_active)],\r\n      ['desc', TYPES.NVarChar, s(r.description) || null], ['by', TYPES.NVarChar, by]]);\r\n    const verb = action || (isNew ? 'Rule created' : 'Rule edited');\r\n    await auditAndAlert(ctx, 'Rules', verb, isNew ? `${ruleId} (new, ${datasetId})` : ruleId,\r\n      `${datasetId} · ${s(r.check_type)}${r.column_name ? ` on ${s(r.column_name)}` : ''} · ${s(r.severity)} · threshold ${thr}% · ${bool(r.is_active) ? 'active' : 'inactive'}`, 'Saved', datasetId);\r\n    return { ok: true, ruleId, message: `${ruleId} saved.` };\r\n  },\r\n  [],\r\n)",
       "capabilities": []
     },
     {
@@ -2859,6 +2859,191 @@
         ]
       },
       "functionCode": "udf.func(\r\n  'assignRecord',\r\n  async (workspaceId: string, datasetId: string, ruleId: string, recordKey: string, assignee: string, ctx: Ctx): Promise<Assignment> => {\r\n    const by = callerEmail(ctx);\r\n    // recordKey may be '': rows whose key column is empty (that is often why they failed) share one assignment, as their status does\r\n    if (!datasetId || !ruleId || typeof recordKey !== 'string') throw new Error('datasetId and ruleId are required');\r\n    const who = assignee.trim().toLowerCase();\r\n    let name = '';\r\n    if (who) {\r\n      const m = (await workspaceMembers(ctx, workspaceId)).members.find((x) => x.email === who);\r\n      if (!m) throw new Error(`${assignee} has no access to this dataset's workspace, so the record cannot be assigned to them.`);\r\n      name = m.name;\r\n    } else {\r\n      assertBrowsable(workspaceId);\r\n    }\r\n    await sql(ctx, `INSERT INTO dbo.quarantine_assignment (dataset_id, rule_id, record_key, assigned_to, assigned_to_name, assigned_by)\r\n      VALUES (@ds, @r, @k, @to, @n, @by)`, [\r\n      ['ds', TYPES.NVarChar, clip(datasetId, 100)], ['r', TYPES.NVarChar, clip(ruleId, 40)], ['k', TYPES.NVarChar, clip(recordKey, 200)],\r\n      ['to', TYPES.NVarChar, who || null], ['n', TYPES.NVarChar, name || null], ['by', TYPES.NVarChar, by],\r\n    ]);\r\n    await audit(ctx, 'Quarantine', who ? 'Record assigned' : 'Record unassigned', `${datasetId} / ${ruleId} / ${recordKey}`,\r\n      who ? `to ${name} (${who})` : '', 'Saved');\r\n    if (who) {\r\n      await sendAlert(ctx, [who], 'Record assigned to you', datasetId, `A quarantined record was assigned to you · ${datasetId}`,\r\n        [['Dataset', datasetId], ['Rule', ruleId], ['Record key', recordKey || '(empty key)'], ['Assigned by', by],\r\n          ['Next step', 'Open the Quarantine tab, filter \"Assigned to me\", then review, mark fixed or accept it.']]);\r\n    }\r\n    return { datasetId, ruleId, recordKey, assignedTo: who, assignedToName: name, assignedBy: by, assignedAt: new Date().toISOString() };\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "listFixes",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "listFixes"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<FixRow[]>",
+        "fabricFunctionParameters": [
+          {
+            "name": "datasetId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'listFixes',\r\n  async (datasetId: string, ctx: Ctx): Promise<FixRow[]> => {\r\n    const rows = await sql(ctx, `SELECT TOP 500 fix_id, dataset_id, rule_id, record_key, column_name, op, new_value, old_value, applied_value, status, message, requested_by, requested_at, applied_at\r\n      FROM dbo.cfg_fix ${datasetId ? 'WHERE dataset_id = @d' : ''} ORDER BY fix_id DESC`, datasetId ? [['d', TYPES.NVarChar, datasetId]] : []);\r\n    return rows.map((r) => ({ fixId: Number(r.fix_id), datasetId: s(r.dataset_id), ruleId: s(r.rule_id), recordKey: s(r.record_key), column: s(r.column_name), op: s(r.op),\r\n      newValue: s(r.new_value), oldValue: s(r.old_value), appliedValue: s(r.applied_value), status: s(r.status), message: s(r.message), requestedBy: s(r.requested_by),\r\n      requestedAt: iso(r.requested_at), appliedAt: iso(r.applied_at) }));\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "saveFixes",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "saveFixes"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ ok: boolean; queued: number; message: string }>",
+        "fabricFunctionParameters": [
+          {
+            "name": "fixesJson",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'saveFixes',\r\n  async (fixesJson: string, ctx: Ctx): Promise<{ ok: boolean; queued: number; message: string }> => {\r\n    const list = JSON.parse(fixesJson) as { datasetId: string; ruleId: string; recordKey: string; column: string; op: string; value?: string }[];\r\n    if (!Array.isArray(list) || !list.length) return { ok: false, queued: 0, message: 'nothing to queue' };\r\n    if (list.length > 200) return { ok: false, queued: 0, message: 'at most 200 fixes at a time' };\r\n    const dsRows = await sql(ctx, 'SELECT dataset_id, primary_key FROM dbo.cfg_dataset');\r\n    const pkOf = new Map(dsRows.map((r) => [s(r.dataset_id), splitCols(s(r.primary_key))]));\r\n    const errs: string[] = [];\r\n    for (const f of list) {\r\n      if (!pkOf.has(f.datasetId)) errs.push(`unknown dataset '${f.datasetId}'`);\r\n      else if (!pkOf.get(f.datasetId)!.length) errs.push(`${f.datasetId} has no primary key, so a record cannot be located`);\r\n      if (!s(f.recordKey).trim()) errs.push('a record with an empty key cannot be fixed here');\r\n      if (!s(f.column).trim()) errs.push('choose the column to fix');\r\n      else if (pkOf.get(f.datasetId)?.includes(f.column)) errs.push(`${f.column} is the primary key and cannot be changed`);\r\n      if (!FIX_OPS.includes(f.op)) errs.push(`unknown fix '${f.op}'`);\r\n      if (f.op === 'set' && (f.value == null || s(f.value).length > 2000)) errs.push('enter the new value (up to 2,000 characters)');\r\n    }\r\n    if (errs.length) { await audit(ctx, 'Quarantine', 'Fix not queued', list[0]?.datasetId ?? '', [...new Set(errs)].join('; '), 'Refused'); return { ok: false, queued: 0, message: [...new Set(errs)].join('; ') }; }\r\n    const by = callerEmail(ctx);\r\n    for (const f of list) {\r\n      await sql(ctx, `UPDATE dbo.cfg_fix SET status = 'Cancelled', message = 'Replaced by a newer fix' WHERE dataset_id = @d AND record_key = @k AND column_name = @c AND status = 'Pending'`,\r\n        [['d', TYPES.NVarChar, f.datasetId], ['k', TYPES.NVarChar, f.recordKey], ['c', TYPES.NVarChar, f.column]]);\r\n      await sql(ctx, `INSERT INTO dbo.cfg_fix (dataset_id, rule_id, record_key, column_name, op, new_value, requested_by) VALUES (@d, @r, @k, @c, @o, @v, @by)`,\r\n        [['d', TYPES.NVarChar, f.datasetId], ['r', TYPES.NVarChar, f.ruleId || null], ['k', TYPES.NVarChar, f.recordKey], ['c', TYPES.NVarChar, f.column],\r\n          ['o', TYPES.NVarChar, f.op], ['v', TYPES.NVarChar, f.op === 'set' ? s(f.value) : null], ['by', TYPES.NVarChar, by]]);\r\n    }\r\n    const ds = [...new Set(list.map((f) => f.datasetId))];\r\n    await audit(ctx, 'Quarantine', `Fix queued (${list.length})`, ds.join(', '),\r\n      list.slice(0, 5).map((f) => `${f.recordKey}: ${f.column} ${f.op === 'set' ? `→ \"${s(f.value).slice(0, 40)}\"` : f.op}`).join(' · ') + (list.length > 5 ? ` · +${list.length - 5} more` : ''), 'Queued');\r\n    return { ok: true, queued: list.length, message: `${list.length} fix${list.length === 1 ? '' : 'es'} queued; they are written to the table when you press Apply fixes.` };\r\n  },\r\n  [],\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "changeFix",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "changeFix"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_Fabric",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Fabric"
+        },
+        {
+          "name": "__generic_Sql",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Sql"
+        },
+        {
+          "name": "__generic_Storage",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "Storage"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<{ ok: boolean; message: string }>",
+        "fabricFunctionParameters": [
+          {
+            "name": "fixId",
+            "dataType": "number",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "action",
+            "dataType": "string",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "ctx",
+            "dataType": "Ctx",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'changeFix',\r\n  async (fixId: number, action: string, ctx: Ctx): Promise<{ ok: boolean; message: string }> => {\r\n    const row = (await sql(ctx, 'SELECT dataset_id, record_key, column_name, status FROM dbo.cfg_fix WHERE fix_id = @i', [['i', TYPES.Int, fixId]]))[0];\r\n    if (!row) return { ok: false, message: 'fix not found' };\r\n    const st = s(row.status);\r\n    const to = action === 'cancel' && st === 'Pending' ? 'Cancelled' : action === 'undo' && st === 'Applied' ? 'Undo' : '';\r\n    if (!to) return { ok: false, message: `a fix that is ${st} cannot be ${action === 'cancel' ? 'cancelled' : 'undone'}` };\r\n    await sql(ctx, 'UPDATE dbo.cfg_fix SET status = @t WHERE fix_id = @i', [['t', TYPES.NVarChar, to], ['i', TYPES.Int, fixId]]);\r\n    await audit(ctx, 'Quarantine', to === 'Cancelled' ? 'Fix cancelled' : 'Fix undo requested', s(row.dataset_id), `${s(row.record_key)} · ${s(row.column_name)}`, 'Saved');\r\n    return { ok: true, message: to === 'Cancelled' ? 'Fix cancelled.' : 'Undo queued; press Apply fixes to restore the old value.' };\r\n  },\r\n  [],\r\n)",
       "capabilities": []
     }
   ],
